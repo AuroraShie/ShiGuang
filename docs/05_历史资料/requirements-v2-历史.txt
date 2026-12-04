@@ -1,0 +1,8 @@
+# ShiGuang V2 development dependencies (Python 3.13)
+# Versions will be locked after a successful installation and validation.
+PyQt6
+matplotlib
+openpyxl
+pytest
+pytest-qt
+ruff

@@ -6,6 +6,7 @@ data/
 *.sqlite3
 *.sqlite3-*
 backups/
+拾光测试文件/
 .env
 .env.*
 

@@ -1,0 +1,1121 @@
+"""拾光 PyQt6 桌面应用。"""
+import csv
+import os
+import re
+import sqlite3
+import sys
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+os.environ['QT_API'] = 'pyqt6'
+
+from PyQt6.QtCore import QDate, QTimer, Qt  # noqa: I001
+from PyQt6.QtWidgets import (
+    QApplication, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout,
+    QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
+    QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QFrame, QGridLayout, QScrollArea, QMenu, QInputDialog,
+)
+
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.figure import Figure
+from matplotlib.font_manager import FontProperties
+
+from shiguang import services
+from shiguang.business import BusinessService, Repository
+
+
+STYLE = """
+QWidget { color:#26364c; font:14px "Microsoft YaHei UI"; background:#f7f8fb; }
+QFrame#sidebar { background:#f0f3f8; border-right:1px solid #e3e8f0; }
+QFrame#card { background:white; border:1px solid #e8edf4; border-radius:14px; }
+QFrame#card QLabel, QFrame#card QFrame { background:transparent; border:0; }
+QLabel#brand { color:#345889; font-size:24px; font-weight:700; }
+QLabel#heading { font-size:26px; font-weight:700; color:#26364c; }
+QLabel#section { font-size:16px; font-weight:700; color:#2d4057; }
+QLabel#muted { color:#60748c; font-size:13px; }
+QLabel#metric { font-size:25px; font-weight:700; color:#304f7c; }
+QLabel#notice, QFrame#card QLabel#notice { background:#f1f5fb; color:#526b89; border-radius:8px; padding:14px; }
+QPushButton { background:white; border:1px solid #dfe6f0; border-radius:8px; padding:9px 14px; color:#51657f; }
+QPushButton:hover { background:#f1f5fb; }
+QPushButton:disabled { background:#f1f3f6; color:#929eac; border-color:#e3e8ef; }
+QPushButton:focus { border:2px solid #9dbce8; }
+QPushButton#primary { background:#527fbd; color:white; border:1px solid #527fbd; }
+QPushButton#primary:hover { background:#426eaa; }
+QPushButton#danger { background:#c45b60; color:white; border:1px solid #c45b60; }
+QPushButton#danger:hover { background:#a94a50; }
+QLabel#dialogTitle { color:#26364c; font-size:20px; font-weight:700; }
+QLabel#dialogBody { color:#52677e; font-size:14px; }
+QFrame#dialogDetail { background:#f5f7fb; border:1px solid #e8edf4; border-radius:10px; }
+QFrame#dialogDetail QLabel { background:transparent; border:0; color:#3c5069; }
+QPushButton#nav { background:transparent; border:0; color:#667990; text-align:left; padding:13px; }
+QPushButton#nav:checked { background:white; color:#345e9a; font-weight:700; }
+QPushButton#link { color:#4c7dca; background:transparent; border:0; text-align:left; }
+QLineEdit, QComboBox, QDateEdit { background:white; border:1px solid #dce4ee; border-radius:8px; padding:9px; min-height:18px; }
+QComboBox, QDateEdit { padding-right:28px; }
+QComboBox::drop-down, QDateEdit::drop-down { subcontrol-origin:padding; subcontrol-position:top right; width:28px; border:0; background:transparent; }
+QComboBox::down-arrow, QDateEdit::down-arrow { image:url(__CHEVRON__); width:12px; height:12px; }
+QComboBox QAbstractItemView { background:white; color:#26364c; selection-background-color:#eaf2ff; selection-color:#345e9a; border:1px solid #dce4ee; outline:0; }
+QTableWidget { background:white; border:0; gridline-color:#edf0f5; alternate-background-color:#fafbfd; }
+QTableWidget::item { padding:8px; border-bottom:1px solid #edf0f5; }
+QTableWidget::item:selected { background:#dceafe; color:#193d70; }
+QHeaderView::section { background:white; color:#60748c; font-size:14px; border:0; padding:10px; }
+QScrollArea { border:0; background:transparent; }
+QScrollBar:vertical { background:#f1f4f8; width:9px; border-radius:4px; margin:0; }
+QScrollBar::handle:vertical { background:#c5d1df; border-radius:4px; min-height:30px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
+QScrollBar:horizontal { background:#f1f4f8; height:9px; border-radius:4px; margin:0; }
+QScrollBar::handle:horizontal { background:#c5d1df; border-radius:4px; min-width:30px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; }
+""".replace('__CHEVRON__', (Path(__file__).parent / 'assets' / 'chevron.svg').as_posix())
+
+def chart_font():
+    for name in ('msyh.ttc', 'simhei.ttf', 'simsun.ttc'):
+        path = Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts' / name
+        if path.is_file():
+            return FontProperties(fname=str(path))
+    return FontProperties(family=['Microsoft YaHei', 'SimHei', 'DejaVu Sans'])
+
+
+def money(value):
+    return f'{Decimal(value) / 100:.2f}'
+
+
+class Login(QDialog):
+    def __init__(self):
+        super().__init__()
+        self.username = None
+        self.setWindowTitle('拾光 · 登录')
+        self.setMinimumSize(460, 620)
+        self.resize(460, 680)
+        self.setStyleSheet(STYLE)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(40, 30, 40, 30)
+        card = QFrame()
+        card.setObjectName('card')
+        form = QVBoxLayout(card)
+        form.setContentsMargins(30, 28, 30, 28)
+        form.setSpacing(12)
+        brand = QLabel('✦ 拾光')
+        brand.setObjectName('brand')
+        form.addWidget(brand)
+        self.auth_title = QLabel('欢迎回来')
+        self.auth_title.setObjectName('heading')
+        form.addWidget(self.auth_title)
+        self.auth_sub = QLabel('从容安排今天的生活')
+        self.auth_sub.setObjectName('muted')
+        form.addWidget(self.auth_sub)
+        self.name = QLineEdit()
+        self.name.setPlaceholderText('请输入用户名')
+        self.password = QLineEdit()
+        self.password.setPlaceholderText('请输入密码')
+        self.password.setEchoMode(QLineEdit.EchoMode.Password)
+        self.confirm = QLineEdit()
+        self.confirm.setPlaceholderText('请再次输入密码')
+        self.confirm.setEchoMode(QLineEdit.EchoMode.Password)
+        form.addWidget(QLabel('用户名'))
+        form.addWidget(self.name)
+        form.addWidget(QLabel('密码'))
+        form.addWidget(self.password)
+        self.confirm_label = QLabel('确认密码')
+        form.addWidget(self.confirm_label)
+        form.addWidget(self.confirm)
+        self.auth_button = QPushButton('登录')
+        self.auth_button.setObjectName('primary')
+        form.addWidget(self.auth_button)
+        self.switch_button = QPushButton('还没有账号？  注册账号')
+        self.switch_button.setObjectName('link')
+        form.addWidget(self.switch_button)
+        self.note = QLabel('本地账号用于区分数据，数据库文件未加密。')
+        self.note.setObjectName('notice')
+        self.note.setWordWrap(True)
+        form.addWidget(self.note)
+        layout.addStretch()
+        layout.addWidget(card)
+        layout.addStretch()
+        self.registering = False
+        self.auth_button.clicked.connect(self.submit)
+        self.switch_button.clicked.connect(self.switch_auth)
+        self.password.returnPressed.connect(self.submit)
+        self.confirm.returnPressed.connect(self.submit)
+        self.show_auth_mode()
+
+    def show_auth_mode(self):
+        self.confirm.setVisible(self.registering)
+        self.confirm_label.setVisible(self.registering)
+        self.auth_title.setText('创建账号' if self.registering else '欢迎回来')
+        self.auth_sub.setText('为你的个人空间设置本地账号' if self.registering else '从容安排今天的生活')
+        self.auth_button.setText('注册' if self.registering else '登录')
+        self.switch_button.setText('已有账号？  返回登录' if self.registering else '还没有账号？  注册账号')
+
+    def switch_auth(self):
+        self.registering = not self.registering
+        self.password.clear()
+        self.confirm.clear()
+        self.show_auth_mode()
+
+    def submit(self):
+        self.register() if self.registering else self.login()
+
+    def login(self):
+        name = self.name.text().strip()
+        try:
+            if not name or not self.password.text():
+                raise ValueError('请输入用户名和密码')
+            if not services.authenticate(name, self.password.text()):
+                raise ValueError('用户名或密码不正确')
+            self.username = name
+            self.accept()
+        except (ValueError, sqlite3.Error, OSError) as exc:
+            QMessageBox.warning(self, '无法登录', str(exc))
+
+    def register(self):
+        try:
+            if self.password.text() != self.confirm.text():
+                raise ValueError('两次输入的密码不一致')
+            services.register(self.name.text().strip(), self.password.text())
+            self.password.clear()
+            self.confirm.clear()
+            self.registering = False
+            self.show_auth_mode()
+            QMessageBox.information(self, '注册成功', '账号已创建，请登录。')
+        except (ValueError, sqlite3.Error, OSError) as exc:
+            QMessageBox.warning(self, '无法注册', str(exc))
+
+
+class DeleteDialog(QDialog):
+    """删除前展示具体对象，取消和关闭均不会删除。"""
+
+    def __init__(self, table, row, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('确认删除')
+        self.setMinimumWidth(440)
+        self.setStyleSheet(STYLE)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 26, 28, 26)
+        layout.setSpacing(14)
+        title = QLabel('删除这项待办？' if table == 'tasks' else '删除这笔收支？')
+        title.setObjectName('dialogTitle')
+        layout.addWidget(title)
+        body = QLabel('删除后将无法撤销，请确认要删除的内容。')
+        body.setObjectName('dialogBody')
+        body.setWordWrap(True)
+        layout.addWidget(body)
+        detail = QFrame()
+        detail.setObjectName('dialogDetail')
+        detail_layout = QVBoxLayout(detail)
+        detail_layout.setContentsMargins(16, 14, 16, 14)
+        if table == 'tasks':
+            description = f"{row['title']}\n截止日期：{row['due_date']}  ·  {row['category']}"
+        else:
+            description = f"{row['date']}  ·  {row['type']}  ·  {row['category']}\n金额：¥ {money(row['amount'])}"
+        item = QLabel(description)
+        item.setTextFormat(Qt.TextFormat.PlainText)
+        item.setWordWrap(True)
+        item.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        detail_layout.addWidget(item)
+        layout.addWidget(detail)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        cancel = QPushButton('取消')
+        cancel.setDefault(True)
+        cancel.clicked.connect(self.reject)
+        confirm = QPushButton('确认删除')
+        confirm.setObjectName('danger')
+        confirm.setAutoDefault(False)
+        confirm.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(confirm)
+        layout.addLayout(buttons)
+
+
+class RecordDialog(QDialog):
+    def __init__(self, table, row=None, parent=None):
+        super().__init__(parent)
+        self.table = table
+        self.row = row
+        self.setWindowTitle(('编辑' if row else '新建') + ('待办' if table == 'tasks' else '收支'))
+        self.setMinimumWidth(430)
+        form = QFormLayout(self)
+        self.inputs = []
+        fields = (['标题', '截止日期', '分类', '优先级', '状态', '备注'] if table == 'tasks'
+                  else ['日期', '类型', '分类', '金额（元）', '备注'])
+        if row:
+            keys = (('title', 'due_date', 'category', 'priority', 'done', 'note') if table == 'tasks'
+                    else ('date', 'type', 'category', 'amount', 'note'))
+            values = [row[k] for k in keys]
+            if table == 'transactions':
+                values[3] = money(values[3])
+        else:
+            values = (['', date.today().isoformat(), '', '中', '0', ''] if table == 'tasks'
+                      else [date.today().isoformat(), '支出', '', '', ''])
+        for i, (label, value) in enumerate(zip(fields, values)):
+            if label in ('截止日期', '日期'):
+                widget = QDateEdit()
+                widget.setCalendarPopup(True)
+                widget.setDisplayFormat('yyyy-MM-dd')
+                widget.setDate(QDate.fromString(str(value), 'yyyy-MM-dd'))
+            elif label in ('优先级', '状态', '类型'):
+                widget = QComboBox()
+                options = {'优先级': ['高', '中', '低'], '状态': ['未完成', '已完成'], '类型': ['收入', '支出']}
+                widget.addItems(options[label])
+                widget.setCurrentText(('已完成' if str(value) == '1' else '未完成')
+                                      if label == '状态' else str(value))
+            else:
+                widget = QLineEdit(str(value))
+            required = label in ('标题', '截止日期', '日期', '分类', '优先级', '类型', '金额（元）')
+            if label == '金额（元）':
+                widget.setPlaceholderText('大于 0，最多保留两位小数')
+            elif label in ('标题', '分类'):
+                widget.setPlaceholderText('请输入' + label)
+            form.addRow(label + (' *' if required else ''), widget)
+            self.inputs.append(widget)
+        buttons = QHBoxLayout()
+        save = QPushButton('保存')
+        save.setObjectName('primary')
+        save.setDefault(True)
+        cancel = QPushButton('取消')
+        buttons.addWidget(save)
+        buttons.addWidget(cancel)
+        form.addRow(buttons)
+        save.clicked.connect(self.accept)
+        cancel.clicked.connect(self.reject)
+
+    def values(self):
+        result = []
+        for index, widget in enumerate(self.inputs):
+            if self.table == 'tasks' and index == 4:
+                result.append('1' if widget.currentText() == '已完成' else '0')
+            elif isinstance(widget, QDateEdit):
+                result.append(widget.date().toString('yyyy-MM-dd'))
+            elif isinstance(widget, QComboBox):
+                result.append(widget.currentText())
+            else:
+                result.append(widget.text())
+        return result
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, username, path):
+        super().__init__()
+        self.username = username
+        self.repo = Repository(path)
+        self.business = BusinessService(self.repo)
+        self.setWindowTitle('拾光 · 个人事务与记账')
+        self.resize(1280, 800)
+        self.setMinimumSize(960, 640)
+        self.pages = QStackedWidget()
+        self.tables = {}
+        self.filters = {}
+        self.empty_states = {}
+        self.row_actions = {}
+        root = QWidget()
+        outer = QHBoxLayout(root)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        side = QFrame()
+        side.setObjectName('sidebar')
+        side.setFixedWidth(210)
+        nav = QVBoxLayout(side)
+        nav.setContentsMargins(18, 32, 18, 24)
+        brand = QLabel('✦ 拾光')
+        brand.setObjectName('brand')
+        nav.addWidget(brand)
+        sub = QLabel('SHIGUANG · 个人管理')
+        sub.setObjectName('muted')
+        nav.addWidget(sub)
+        nav.addSpacing(25)
+        self.nav_buttons = []
+        for i, name in enumerate(('首页', '待办', '记账', '数据中心', '设置')):
+            button = QPushButton(name)
+            button.setObjectName('nav')
+            button.setCheckable(True)
+            button.clicked.connect(lambda checked=False, index=i: self.navigate(index))
+            nav.addWidget(button)
+            self.nav_buttons.append(button)
+        note = QLabel('专注当下\n让每一天更有条理')
+        note.setObjectName('notice')
+        nav.addSpacing(35)
+        nav.addWidget(note)
+        nav.addStretch()
+        outer.addWidget(side)
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(36, 30, 36, 22)
+        content_layout.setSpacing(18)
+        top = QHBoxLayout()
+        top_text = QVBoxLayout()
+        self.page_title = QLabel('首页')
+        self.page_title.setObjectName('heading')
+        self.page_subtitle = QLabel('今天也把生活安排得井井有条')
+        self.page_subtitle.setObjectName('muted')
+        top_text.addWidget(self.page_title)
+        top_text.addWidget(self.page_subtitle)
+        top.addLayout(top_text)
+        top.addStretch()
+        account = QPushButton(username + '  ▾')
+        menu = QMenu(account)
+        menu.addAction('账户设置', lambda: self.navigate(4))
+        menu.addAction('退出登录', self.logout)
+        account.setMenu(menu)
+        top.addWidget(account)
+        content_layout.addLayout(top)
+        content_layout.addWidget(self.pages, 1)
+        outer.addWidget(content, 1)
+        self.setCentralWidget(root)
+        self.make_home()
+        self.make_list('tasks')
+        self.make_list('transactions')
+        self.make_data()
+        self.make_settings(path)
+        self.setStyleSheet(STYLE)
+        self.nav_buttons[0].setChecked(True)
+        self.refresh_all()
+        self.reminded = set()
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.reminders)
+        self.timer.start(60000)
+        QTimer.singleShot(1500, self.reminders)
+
+    def new_page(self, title):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(page)
+        self.pages.addWidget(scroll)
+        return layout
+
+    @staticmethod
+    def card(title=None):
+        frame = QFrame()
+        frame.setObjectName('card')
+        layout = QVBoxLayout(frame)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
+        if title:
+            label = QLabel(title)
+            label.setObjectName('section')
+            layout.addWidget(label)
+        return frame, layout
+
+    def make_home(self):
+        layout = self.new_page('首页')
+        metrics = QHBoxLayout()
+        metrics.setSpacing(14)
+        self.metric_values = []
+        for index, title in enumerate(('今日待办', '今日已完成', '本月收入', '本月支出')):
+            frame, box = self.card()
+            label = QLabel(title)
+            label.setObjectName('muted')
+            value = QLabel('0')
+            value.setObjectName('metric')
+            box.addWidget(label)
+            box.addWidget(value)
+            action = QPushButton('查看详情 →')
+            action.setObjectName('link')
+            action.setAccessibleName('查看' + title)
+            action.clicked.connect(lambda checked=False, i=index: self.open_metric(i))
+            box.addWidget(action)
+            metrics.addWidget(frame, 1)
+            self.metric_values.append(value)
+        layout.addLayout(metrics)
+        body = QHBoxLayout()
+        left = QVBoxLayout()
+        recent_card, recent_layout = self.card('近期待办')
+        self.recent = QLabel()
+        self.recent.setWordWrap(True)
+        recent_layout.addWidget(self.recent)
+        recent_layout.addStretch()
+        view_tasks = QPushButton('查看全部 →')
+        view_tasks.setObjectName('link')
+        view_tasks.clicked.connect(lambda: self.navigate(1))
+        recent_layout.addWidget(view_tasks)
+        left.addWidget(recent_card, 1)
+        chart_card, chart_layout = self.card('本月收支')
+        self.figure = Figure(figsize=(6, 2.4), layout='tight', facecolor='white')
+        self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas.setMinimumHeight(180)
+        self.chart_stack = QStackedWidget()
+        empty_chart = QWidget()
+        empty_layout = QVBoxLayout(empty_chart)
+        empty_layout.addStretch()
+        empty_label = QLabel('本月暂无收支记录')
+        empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addWidget(empty_label)
+        create = QPushButton('＋ 记一笔')
+        create.setObjectName('primary')
+        create.clicked.connect(lambda: self.edit('transactions'))
+        empty_layout.addWidget(create, 0, Qt.AlignmentFlag.AlignHCenter)
+        empty_layout.addStretch()
+        self.chart_stack.addWidget(empty_chart)
+        self.chart_stack.addWidget(self.canvas)
+        chart_layout.addWidget(self.chart_stack)
+        left.addWidget(chart_card, 2)
+        body.addLayout(left, 3)
+        right = QVBoxLayout()
+        quick, quick_layout = self.card('快捷操作')
+        for text, table in [('＋ 新建待办', 'tasks'), ('＋ 记一笔', 'transactions')]:
+            button = QPushButton(text)
+            if table == 'tasks':
+                button.setObjectName('primary')
+            button.clicked.connect(lambda checked=False, t=table: self.edit(t))
+            quick_layout.addWidget(button)
+        right.addWidget(quick)
+        tip, tip_layout = self.card('今日提示')
+        notice = QLabel('提醒仅在程序运行时生效。\n优先处理最重要的事项。')
+        notice.setObjectName('notice')
+        notice.setWordWrap(True)
+        tip_layout.addWidget(notice)
+        right.addWidget(tip)
+        right.addStretch()
+        body.addLayout(right, 2)
+        layout.addLayout(body, 1)
+
+    def make_list(self, table):
+        tasks = table == 'tasks'
+        layout = self.new_page('待办日程' if tasks else '收支记录')
+        controls = QHBoxLayout()
+        search = QLineEdit()
+        search.setPlaceholderText('搜索标题' if tasks else '搜索分类或备注')
+        controls.addWidget(search)
+        state = QComboBox()
+        state.addItems(['全部', '未完成', '已完成'] if tasks else ['全部', '收入', '支出'])
+        state.setFixedWidth(105)
+        controls.addWidget(state)
+        if tasks:
+            def optional_date(label):
+                field = QDateEdit()
+                field.setCalendarPopup(True)
+                field.setAlignment(Qt.AlignmentFlag.AlignLeft)
+                field.setDisplayFormat('yyyy-MM-dd')
+                field.setMinimumDate(QDate(1752, 9, 14))
+                field.setSpecialValueText(('开始' if label == '起始日期' else '结束') + '：不限')
+                field.setDate(field.minimumDate())
+                field.setAccessibleName(label)
+                field.setFixedWidth(155)
+                return field
+            start_date = optional_date('起始日期')
+            end_date = optional_date('结束日期')
+            controls.addWidget(start_date)
+            controls.addWidget(end_date)
+            self.filters[table] = (search, state, start_date, end_date)
+        else:
+            period = QLineEdit()
+            period.setPlaceholderText('月份 YYYY-MM（可空）')
+            period.setFixedWidth(165)
+            period.setText(date.today().strftime('%Y-%m'))
+            controls.addWidget(period)
+            self.category_filter = QComboBox()
+            self.category_filter.addItem('全部分类')
+            self.category_filter.setAccessibleName('收支分类')
+            controls.addWidget(self.category_filter)
+            self.category_filter.currentIndexChanged.connect(lambda: self.refresh_table('transactions'))
+            self.filters[table] = (search, state, period)
+        query = QPushButton('筛选')
+        query.clicked.connect(lambda: self.refresh_table(table, show_errors=True))
+        controls.addWidget(query)
+        reset = QPushButton('重置')
+        reset.clicked.connect(lambda: self.reset_filters(table))
+        controls.addWidget(reset)
+        layout.addLayout(controls)
+        if not tasks:
+            metric_row = QHBoxLayout()
+            self.money_metrics = []
+            for title in ('当前筛选 · 收入', '当前筛选 · 支出', '当前筛选 · 结余', '当前筛选 · 笔数'):
+                metric, box = self.card()
+                caption = QLabel(title)
+                caption.setObjectName('muted')
+                value = QLabel('0')
+                value.setObjectName('metric')
+                box.addWidget(caption)
+                box.addWidget(value)
+                self.money_metrics.append(value)
+                metric_row.addWidget(metric)
+            layout.addLayout(metric_row)
+        list_card, list_layout = self.card('待办列表' if tasks else '收支记录')
+        actions = QHBoxLayout()
+        self.row_actions[table] = []
+        for text, action in [('新建', lambda: self.edit(table)), ('编辑', lambda: self.edit(table, True)),
+                             ('删除', lambda: self.delete(table))]:
+            button = QPushButton(text)
+            if text == '新建':
+                button.setObjectName('primary')
+            button.clicked.connect(action)
+            if text in ('编辑', '删除'):
+                button.setEnabled(False)
+                self.row_actions[table].append(button)
+            actions.addWidget(button)
+        if tasks:
+            toggle = QPushButton('完成 / 撤销')
+            toggle.clicked.connect(self.toggle)
+            toggle.setEnabled(False)
+            self.row_actions[table].append(toggle)
+            actions.addWidget(toggle)
+        actions.addStretch()
+        list_layout.addLayout(actions)
+        grid = QTableWidget(0, 6 if tasks else 5)
+        grid.setHorizontalHeaderLabels(['标题', '截止日期', '分类', '优先级', '状态', '备注'] if tasks else
+                                       ['日期', '类型', '分类', '金额（元）', '备注'])
+        grid.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        grid.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        grid.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        grid.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        grid.horizontalHeader().setStretchLastSection(True)
+        grid.cellDoubleClicked.connect(lambda r, c: self.edit(table, True))
+        grid.verticalHeader().setVisible(False)
+        grid.verticalHeader().setDefaultSectionSize(42)
+        grid.setAlternatingRowColors(True)
+        grid.itemSelectionChanged.connect(lambda t=table: self.update_row_actions(t))
+        stack = QStackedWidget()
+        blank = QWidget()
+        blank_layout = QVBoxLayout(blank)
+        blank_layout.addStretch()
+        blank_label = QLabel('')
+        blank_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        blank_layout.addWidget(blank_label)
+        blank_button = QPushButton('＋ 新建待办' if tasks else '＋ 记一笔')
+        blank_button.setObjectName('primary')
+        blank_button.clicked.connect(lambda checked=False, t=table: self.edit(t))
+        blank_layout.addWidget(blank_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        blank_layout.addStretch()
+        stack.addWidget(blank)
+        stack.addWidget(grid)
+        list_layout.addWidget(stack)
+        self.empty_states[table] = (stack, blank_label, blank_button)
+        if tasks:
+            layout.addWidget(list_card, 1)
+        else:
+            panel = QHBoxLayout()
+            panel.addWidget(list_card, 3)
+            chart, chart_layout = self.card('支出分类 · 当前筛选')
+            self.category_card = chart
+            self.category_summary = QLabel('当前筛选无支出')
+            self.category_summary.setWordWrap(True)
+            chart_layout.addWidget(self.category_summary)
+            self.pie_figure = Figure(figsize=(3, 2.5), layout='tight', facecolor='white')
+            self.pie_canvas = FigureCanvasQTAgg(self.pie_figure)
+            self.pie_canvas.setMinimumHeight(180)
+            chart_layout.addWidget(self.pie_canvas)
+            chart_layout.addStretch()
+            report = QPushButton('导出所选月份月报')
+            report.clicked.connect(self.month_report)
+            chart_layout.addWidget(report)
+            panel.addWidget(chart, 2, Qt.AlignmentFlag.AlignTop)
+            layout.addLayout(panel, 1)
+        self.tables[table] = grid
+
+    def make_data(self):
+        layout = self.new_page('数据中心')
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        container = QWidget()
+        tiles = QGridLayout(container)
+        tiles.setContentsMargins(0, 0, 0, 0)
+        tiles.setSpacing(14)
+        groups = [
+            ('导入数据', '选择数据类型和格式，预览后确认导入；无效记录不会部分写入。', 'import'),
+            ('导出数据', '选择数据类型和格式，可导出全部或当前筛选记录。', 'export'),
+            ('备份当前账号', '创建业务数据快照；备份不包含账号和密码。', self.backup),
+            ('收支月报', '按类型和分类汇总所选月份全部收支。', self.month_report),
+            ('恢复数据', '恢复功能正在开发，暂未开放。', None),
+        ]
+        for index, (title, description, action) in enumerate(groups):
+            frame, box = self.card(title)
+            desc = QLabel(description)
+            desc.setObjectName('muted')
+            desc.setWordWrap(True)
+            box.addWidget(desc)
+            if action in ('import', 'export'):
+                choices = QHBoxLayout()
+                kind = QComboBox()
+                kind.addItem('待办', 'tasks')
+                kind.addItem('收支', 'transactions')
+                kind.setAccessibleName(title + '类型')
+                fmt = QComboBox()
+                fmt.addItems(['CSV', 'Excel'])
+                fmt.setAccessibleName(title + '格式')
+                choices.addWidget(kind)
+                choices.addWidget(fmt)
+                box.addLayout(choices)
+                button = QPushButton('选择文件' if action == 'import' else '选择导出范围')
+                button.clicked.connect(lambda checked=False, a=action, k=kind, f=fmt:
+                                       self.exchange_action(a, k.currentData(), f.currentText()))
+                box.addWidget(button)
+            elif action:
+                button = QPushButton('创建备份' if title == '备份当前账号' else '选择月份并导出')
+                button.clicked.connect(action)
+                box.addWidget(button)
+            box.addStretch()
+            tiles.addWidget(frame, index // 2, index % 2)
+        scroll.setWidget(container)
+        layout.addWidget(scroll)
+
+    def exchange_action(self, action, table, fmt):
+        handlers = {
+            ('import', 'CSV'): self.csv_import,
+            ('import', 'Excel'): self.excel_import,
+            ('export', 'CSV'): self.csv_export,
+            ('export', 'Excel'): self.excel_export,
+        }
+        handlers[(action, fmt)](table)
+
+    def make_settings(self, path):
+        layout = self.new_page('设置')
+        columns = QHBoxLayout()
+        left = QVBoxLayout()
+        account, box = self.card('当前账号')
+        box.addWidget(QLabel(self.username + '　·　本地账号'))
+        location = QLabel('业务数据库保存在本机')
+        location.setObjectName('muted')
+        location.setToolTip(str(path))
+        box.addWidget(location)
+        show_path = QPushButton('查看数据库位置')
+        show_path.clicked.connect(lambda: QMessageBox.information(self, '数据库位置', str(path)))
+        box.addWidget(show_path)
+        logout = QPushButton('退出登录')
+        logout.clicked.connect(self.logout)
+        box.addWidget(logout)
+        left.addWidget(account)
+        reminder, box = self.card('提醒说明')
+        notice = QLabel('程序运行期间检查到期和逾期待办；关闭程序后不进行后台提醒，重新启动后可能再次提醒。')
+        notice.setObjectName('notice')
+        notice.setWordWrap(True)
+        box.addWidget(notice)
+        left.addWidget(reminder)
+        left.addStretch()
+        columns.addLayout(left, 1)
+        right = QVBoxLayout()
+        privacy, box = self.card('数据与隐私')
+        text = QLabel('账号和业务数据保存在本机。数据库文件未加密。')
+        text.setWordWrap(True)
+        box.addWidget(text)
+        button = QPushButton('前往数据中心')
+        button.clicked.connect(lambda: self.navigate(3))
+        box.addWidget(button)
+        right.addWidget(privacy)
+        about, box = self.card('关于拾光')
+        box.addWidget(QLabel('拾光 ShiGuang V2 · 开发版'))
+        info = QLabel('Python 3.13 / PyQt6 / SQLite')
+        info.setObjectName('muted')
+        box.addWidget(info)
+        right.addWidget(about)
+        right.addStretch()
+        columns.addLayout(right, 1)
+        layout.addLayout(columns)
+        layout.addStretch()
+
+    def navigate(self, index):
+        self.refresh_all()
+        self.pages.setCurrentIndex(index)
+        titles = ('首页', '待办', '记账', '数据中心', '设置')
+        subtitles = ('今天也把生活安排得井井有条', '记录要做的事，按自己的节奏完成',
+                     '看见收支，让每一笔都有迹可循', '导入、导出与安全备份', '管理账号和使用偏好')
+        self.page_title.setText(titles[index])
+        self.page_subtitle.setText(subtitles[index])
+        for i, button in enumerate(self.nav_buttons):
+            button.setChecked(i == index)
+
+    def open_metric(self, index):
+        today = QDate.currentDate()
+        if index < 2:
+            search, state, start, end = self.filters['tasks']
+            search.clear()
+            state.setCurrentText('已完成' if index == 1 else '全部')
+            start.setDate(today)
+            end.setDate(today)
+            self.navigate(1)
+        else:
+            search, state, period = self.filters['transactions']
+            search.clear()
+            state.setCurrentText('收入' if index == 2 else '支出')
+            period.setText(today.toString('yyyy-MM'))
+            self.category_filter.setCurrentIndex(0)
+            self.navigate(2)
+
+    def selected(self, table):
+        grid = self.tables[table]
+        index = grid.currentRow()
+        if index < 0:
+            QMessageBox.information(self, '提示', '请先选择一条记录。')
+            return None
+        row_id = grid.item(index, 0).data(Qt.ItemDataRole.UserRole)
+        return next((r for r in self.repo.list(table) if r['id'] == row_id), None)
+
+    def edit(self, table, editing=False):
+        row = self.selected(table) if editing else None
+        if editing and row is None:
+            return
+        dialog = RecordDialog(table, row, self)
+        while dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                if row:
+                    self.business.update(table, row['id'], dialog.values())
+                else:
+                    self.business.add_many(table, [dialog.values()])
+                self.refresh_all()
+                self.statusBar().showMessage(('修改' if row else '新增') + ('待办' if table == 'tasks' else '收支') + '成功', 4000)
+                break
+            except (ValueError, sqlite3.Error) as exc:
+                QMessageBox.warning(self, '无法保存', str(exc))
+
+    def delete(self, table):
+        row = self.selected(table)
+        if row and DeleteDialog(table, row, self).exec() == QDialog.DialogCode.Accepted:
+            try:
+                self.repo.delete(table, row['id'])
+                self.refresh_all()
+            except (ValueError, sqlite3.Error) as exc:
+                QMessageBox.warning(self, '删除失败', str(exc))
+
+    def toggle(self):
+        row = self.selected('tasks')
+        if row:
+            values = [row[k] for k in ('title', 'due_date', 'category', 'priority', 'done', 'note')]
+            values[4] = 1 - values[4]
+            try:
+                self.business.update('tasks', row['id'], values)
+                self.refresh_all()
+            except (ValueError, sqlite3.Error) as exc:
+                QMessageBox.warning(self, '操作失败', str(exc))
+
+    def reset_filters(self, table):
+        search, state, *period = self.filters[table]
+        search.clear()
+        state.setCurrentIndex(0)
+        if table == 'tasks':
+            for field in period:
+                field.setDate(field.minimumDate())
+        else:
+            period[0].setText(date.today().strftime('%Y-%m'))
+            self.category_filter.setCurrentIndex(0)
+        self.refresh_table(table)
+
+    def update_row_actions(self, table):
+        grid = self.tables.get(table)
+        selected = bool(grid and grid.selectionModel().hasSelection())
+        for button in self.row_actions[table]:
+            button.setEnabled(selected)
+
+    def refresh_table(self, table, show_errors=False):
+        search, state, *period = self.filters[table]
+        term, status = search.text().strip(), state.currentText()
+        all_rows = self.repo.list(table)
+        rows = all_rows
+        if table == 'tasks':
+            start, end = (field.date().toString('yyyy-MM-dd') if field.date() != field.minimumDate() else ''
+                          for field in period)
+            if start and end and start > end:
+                if show_errors:
+                    QMessageBox.warning(self, '日期范围错误', '起始日期不能晚于结束日期。')
+                return False
+            rows = [r for r in rows if term in r['title'] and (not start or r['due_date'] >= start)
+                    and (not end or r['due_date'] <= end)
+                    and (status == '全部' or r['done'] == (status == '已完成'))]
+            keys = ('title', 'due_date', 'category', 'priority', 'done', 'note')
+        else:
+            time = period[0].text().strip()
+            if time and not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])', time):
+                if show_errors:
+                    QMessageBox.warning(self, '月份格式错误', '请输入 YYYY-MM 格式的有效月份，或留空查看全部。')
+                return False
+            selected_category = self.category_filter.currentText()
+            categories = sorted({r['category'] for r in all_rows})
+            self.category_filter.blockSignals(True)
+            self.category_filter.clear()
+            self.category_filter.addItems(['全部分类'] + categories)
+            self.category_filter.setCurrentText(selected_category if selected_category in categories else '全部分类')
+            self.category_filter.blockSignals(False)
+            category = self.category_filter.currentText()
+            rows = [r for r in rows if (term in r['category'] or term in r['note'])
+                    and (not time or r['date'].startswith(time)) and (status == '全部' or r['type'] == status)
+                    and (category == '全部分类' or r['category'] == category)]
+            keys = ('date', 'type', 'category', 'amount', 'note')
+        if table == 'transactions':
+            income = sum(r['amount'] for r in rows if r['type'] == '收入')
+            expense = sum(r['amount'] for r in rows if r['type'] == '支出')
+            values = (f'¥ {money(income)}', f'¥ {money(expense)}',
+                      f'¥ {money(income - expense)}', f'{len(rows)} 笔')
+            for label, value in zip(self.money_metrics, values):
+                label.setText(value)
+            groups = {}
+            for row in rows:
+                if row['type'] == '支出':
+                    groups[row['category']] = groups.get(row['category'], 0) + row['amount']
+            self.category_summary.setText('\n'.join(
+                f'{category}    ¥ {money(amount)}' for category, amount in sorted(groups.items())
+            ) or '当前筛选无支出')
+            self.pie_canvas.setVisible(bool(groups))
+            self.category_card.setMaximumHeight(16777215 if groups else 220)
+            self.pie_figure.clear()
+            if groups:
+                ax = self.pie_figure.add_subplot(111)
+                ax.pie(list(groups.values()), labels=list(groups), autopct='%1.0f%%',
+                       textprops={'fontproperties': chart_font(), 'fontsize': 10})
+                self.pie_canvas.draw()
+        if not hasattr(self, 'filtered_rows'):
+            self.filtered_rows = {}
+        self.filtered_rows[table] = rows
+        stack, label, blank_button = self.empty_states[table]
+        stack.setCurrentIndex(1 if rows else 0)
+        label.setText('没有符合条件的记录' if all_rows else
+                       ('还没有待办事项' if table == 'tasks' else '还没有收支记录'))
+        blank_button.setText('重置筛选' if all_rows else ('＋ 新建待办' if table == 'tasks' else '＋ 记一笔'))
+        try:
+            blank_button.clicked.disconnect()
+        except TypeError:
+            pass
+        blank_button.clicked.connect(lambda checked=False, t=table, reset=bool(all_rows):
+                                     self.reset_filters(t) if reset else self.edit(t))
+        grid = self.tables[table]
+        grid.clearSelection()
+        grid.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            for j, key in enumerate(keys):
+                value = row[key]
+                if key == 'done':
+                    value = '已完成' if value else '未完成'
+                if key == 'amount':
+                    value = money(value)
+                item = QTableWidgetItem(str(value))
+                item.setData(Qt.ItemDataRole.UserRole, row['id'])
+                grid.setItem(i, j, item)
+        grid.resizeColumnsToContents()
+        self.update_row_actions(table)
+        return True
+
+    def refresh_all(self):
+        self.refresh_table('tasks')
+        self.refresh_table('transactions')
+        today = date.today().isoformat()
+        tasks = self.repo.list('tasks')
+        monthly = [r for r in self.repo.list('transactions') if r['date'].startswith(today[:7])]
+        income = sum(r['amount'] for r in monthly if r['type'] == '收入')
+        expense = sum(r['amount'] for r in monthly if r['type'] == '支出')
+        metric_data = (f"{sum(r['due_date'] == today for r in tasks)} 项",
+                       f"{sum(r['due_date'] == today and r['done'] for r in tasks)} 项",
+                       f'¥ {money(income)}', f'¥ {money(expense)}')
+        for label, value in zip(self.metric_values, metric_data):
+            label.setText(value)
+        pending = [r for r in tasks if not r['done']][:5]
+        self.recent.setText('\n'.join(f"{r['due_date']}　{r['title']}" for r in pending) or '暂无待办')
+        self.chart_stack.setCurrentIndex(1 if monthly else 0)
+        if monthly:
+            self.figure.clear()
+            ax = self.figure.add_subplot(111)
+            ax.bar(['收入', '支出'], [income / 100, expense / 100], color=['#65b59c', '#eb987f'])
+            ax.set_ylim(bottom=0, top=max(income, expense) / 100 * 1.2 or 1)
+            ax.set_title('本月收支', fontproperties=chart_font())
+            for label in ax.get_xticklabels():
+                label.set_fontproperties(chart_font())
+            self.canvas.draw()
+
+    def reminders(self):
+        if not self.isVisible():
+            return
+        today = date.today().isoformat()
+        rows = [r for r in self.repo.list('tasks') if not r['done'] and r['due_date'] <= today
+                and (today, r['id']) not in self.reminded]
+        if rows:
+            self.reminded.update((today, r['id']) for r in rows)
+            QMessageBox.information(self, '待办提醒', '\n'.join(f"{r['due_date']}  {r['title']}" for r in rows[:10]))
+
+    def safe_destination(self, filename):
+        path = Path(filename).resolve()
+        data_dir = services.DATA.resolve()
+        if path == data_dir or data_dir in path.parents:
+            raise ValueError('不能写入程序数据目录，请选择其他位置。')
+        if path.exists():
+            raise ValueError('目标文件已存在，请选择新的文件名。')
+        return path
+
+    def confirm_import(self, table, rows):
+        columns = self.repo.columns(table)
+        preview = '\n'.join(' | '.join(str(value) for value in row) for row in rows[:10])
+        message = QMessageBox(self)
+        message.setWindowTitle('导入预览')
+        message.setText(f'校验通过 {len(rows)} 条，将追加到当前账号。重复导入会产生重复记录。')
+        message.setInformativeText('预览前 10 条：\n' + ' | '.join(columns) + '\n' + (preview or '无记录'))
+        message.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        message.setDefaultButton(QMessageBox.StandardButton.No)
+        return bool(rows) and message.exec() == QMessageBox.StandardButton.Yes
+
+    def export_rows(self, table):
+        scope, ok = QInputDialog.getItem(self, '选择导出范围', '导出当前账号的数据：',
+                                         ['全部记录', '当前筛选结果'], 0, False)
+        if not ok:
+            return None
+        if scope == '当前筛选结果':
+            if not self.refresh_table(table, show_errors=True):
+                return None
+            return self.filtered_rows.get(table, [])
+        return self.repo.list(table)
+
+    def csv_import(self, table):
+        filename, _ = QFileDialog.getOpenFileName(self, '选择 CSV 文件', '', 'CSV 文件 (*.csv)')
+        if not filename:
+            return
+        try:
+            columns = self.repo.columns(table)
+            rows = []
+            with open(filename, encoding='utf-8-sig', newline='') as source:
+                reader = csv.DictReader(source)
+                if not reader.fieldnames or not set(columns).issubset(reader.fieldnames):
+                    raise ValueError('表头不完整：' + ', '.join(columns))
+                for line, row in enumerate(reader, 2):
+                    values = [row.get(c) or '' for c in columns]
+                    if not any(values):
+                        continue
+                    from shiguang.business import validate_task, validate_transaction
+                    try:
+                        (validate_task if table == 'tasks' else validate_transaction)(values)
+                    except ValueError as exc:
+                        raise ValueError(f'第 {line} 行：{exc}') from exc
+                    rows.append(values)
+            if not self.confirm_import(table, rows):
+                return
+            self.business.add_many(table, rows)
+            self.refresh_all()
+            QMessageBox.information(self, '导入完成', f'已新增 {len(rows)} 条。')
+        except (OSError, UnicodeError, csv.Error, ValueError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, '导入失败', str(exc))
+
+    def csv_export(self, table):
+        filename, _ = QFileDialog.getSaveFileName(self, '导出 CSV', '', 'CSV 文件 (*.csv)')
+        if not filename:
+            return
+        try:
+            path = self.safe_destination(filename)
+            columns = self.repo.columns(table)
+            rows = self.export_rows(table)
+            if rows is None:
+                return
+            with path.open('x', encoding='utf-8-sig', newline='') as target:
+                writer = csv.writer(target)
+                writer.writerow(columns)
+                for row in rows:
+                    values = [row[c] for c in columns]
+                    if table == 'transactions':
+                        values[3] = money(values[3])
+                    writer.writerow(values)
+            QMessageBox.information(self, '导出完成', f'已导出 {len(rows)} 条。')
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, '导出失败', str(exc))
+
+    def excel_import(self, table):
+        from shiguang.exchange import read_workbook
+        filename, _ = QFileDialog.getOpenFileName(self, '选择 Excel 文件', '', 'Excel 工作簿 (*.xlsx)')
+        if not filename:
+            return
+        try:
+            rows = read_workbook(filename, self.repo.columns(table), table)
+            if not self.confirm_import(table, rows):
+                return
+            self.business.add_many(table, rows)
+            self.refresh_all()
+            QMessageBox.information(self, '导入完成', f'已新增 {len(rows)} 条。')
+        except Exception as exc:  # noqa: BLE001 - file boundary reports parser and filesystem errors
+            QMessageBox.warning(self, '导入失败', str(exc))
+
+    def excel_export(self, table):
+        from shiguang.exchange import write_workbook
+        filename, _ = QFileDialog.getSaveFileName(self, '导出 Excel', '', 'Excel 工作簿 (*.xlsx)')
+        if not filename:
+            return
+        try:
+            path = self.safe_destination(filename)
+            columns = self.repo.columns(table)
+            source_rows = self.export_rows(table)
+            if source_rows is None:
+                return
+            rows = []
+            for row in source_rows:
+                values = [row[c] for c in columns]
+                if table == 'transactions':
+                    values[3] = money(values[3])
+                rows.append(values)
+            write_workbook(path, columns, rows)
+            QMessageBox.information(self, '导出完成', f'已导出 {len(rows)} 条。')
+        except Exception as exc:  # noqa: BLE001 - file boundary reports parser and filesystem errors
+            QMessageBox.warning(self, '导出失败', str(exc))
+
+    def month_report(self):
+        from shiguang.exchange import write_workbook
+        initial = self.filters['transactions'][2].text().strip() or date.today().strftime('%Y-%m')
+        month, ok = QInputDialog.getText(self, '选择月报月份', '请输入月份（YYYY-MM）：', text=initial)
+        if not ok:
+            return
+        month = month.strip()
+        if not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])', month):
+            QMessageBox.warning(self, '月份格式错误', '请输入 YYYY-MM 格式的有效月份。')
+            return
+        if QMessageBox.question(self, '确认月报', f'导出 {month} 全部分类的收支汇总？') != QMessageBox.StandardButton.Yes:
+            return
+        filename, _ = QFileDialog.getSaveFileName(self, '导出月报', '', 'Excel 工作簿 (*.xlsx)')
+        if not filename:
+            return
+        try:
+            path = self.safe_destination(filename)
+            totals = {}
+            for row in self.repo.list('transactions'):
+                if row['date'].startswith(month):
+                    key = (row['type'], row['category'])
+                    count, amount = totals.get(key, (0, 0))
+                    totals[key] = (count + 1, amount + row['amount'])
+            rows = [(month, kind, category, count, money(amount))
+                    for (kind, category), (count, amount) in sorted(totals.items())]
+            write_workbook(path, ('月份', '类型', '分类', '笔数', '金额（元）'), rows)
+            QMessageBox.information(self, '导出完成', '月报已导出。')
+        except Exception as exc:  # noqa: BLE001 - file boundary reports parser and filesystem errors
+            QMessageBox.warning(self, '导出失败', str(exc))
+
+    def backup(self):
+        filename, _ = QFileDialog.getSaveFileName(self, '备份当前账号', '', 'SQLite 数据库 (*.db)')
+        if not filename:
+            return
+        try:
+            path = self.safe_destination(filename)
+            # Exclusive creation prevents replacing an existing file.
+            with path.open('xb'):
+                pass
+            try:
+                services.backup_database(self.repo.db, path)
+                with sqlite3.connect(f'{path.as_uri()}?mode=ro', uri=True) as check:
+                    if check.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                        raise ValueError('备份完整性检查失败')
+            except Exception:
+                path.unlink(missing_ok=True)
+                raise
+            QMessageBox.information(self, '备份完成', '业务数据已备份；账号和密码不包含在备份中。')
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, '备份失败', str(exc))
+
+    def logout(self):
+        self.close()
+        self.setProperty('logout', True)
+
+    def closeEvent(self, event):
+        self.timer.stop()
+        self.repo.close()
+        super().closeEvent(event)
+
+
+def run():
+    app = QApplication(sys.argv)
+    while True:
+        login = Login()
+        if login.exec() != QDialog.DialogCode.Accepted:
+            break
+        window = MainWindow(login.username, services.user_db(login.username))
+        window.show()
+        app.exec()
+        if not window.property('logout'):
+            break
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(run())
