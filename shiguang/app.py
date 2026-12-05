@@ -10,12 +10,13 @@ from pathlib import Path
 
 os.environ['QT_API'] = 'pyqt6'
 
-from PyQt6.QtCore import QDate, QTimer, Qt  # noqa: I001
+from PyQt6.QtCore import QDate, QRectF, QSize, QTimer, Qt  # noqa: I001
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
-    QFrame, QGridLayout, QScrollArea, QMenu, QInputDialog,
+    QFrame, QGridLayout, QScrollArea, QMenu, QInputDialog, QToolButton,
 )
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -52,6 +53,20 @@ QFrame#dialogDetail QLabel { background:transparent; border:0; color:#3c5069; }
 QPushButton#nav { background:transparent; border:0; color:#667990; text-align:left; padding:13px; }
 QPushButton#nav:checked { background:white; color:#345e9a; font-weight:700; }
 QPushButton#link { color:#4c7dca; background:transparent; border:0; text-align:left; }
+QPushButton#closeLogin { background:transparent; border:0; padding:0; font-size:16px; color:#718197; }
+QPushButton#closeLogin:hover { background:#e8edf5; color:#304f7c; }
+QPushButton#closeLogin:focus { border:1px solid #9dbce8; border-radius:6px; }
+QDialog#loginWindow { background:transparent; }
+QFrame#loginSurface { background:transparent; border:0; }
+QFrame#loginCard { background:#f8faff; border:1px solid #e7edf7; border-radius:14px; }
+QFrame#loginSurface QLabel { background:transparent; border:0; }
+QFrame#loginSurface QLabel#heading { font-size:22px; }
+QFrame#loginSurface QLabel#loginQuote { color:#7184a0; font-size:11px; font-style:italic; }
+QFrame#loginSurface QLabel#fieldLabel { font-size:13px; }
+QFrame#loginSurface QLineEdit { min-height:32px; padding:0 12px; border-radius:8px; font-size:13px; }
+QFrame#loginSurface QPushButton#primary { background:#416FC4; border:1px solid #416FC4; border-radius:8px; padding:0; }
+QFrame#loginSurface QPushButton#primary:hover { background:#345eaf; }
+QFrame#loginSurface QToolButton { color:#60748c; background:transparent; border:0; padding:4px; }
 QLineEdit, QComboBox, QDateEdit { background:white; border:1px solid #dce4ee; border-radius:8px; padding:9px; min-height:18px; }
 QComboBox, QDateEdit { padding-right:28px; }
 QComboBox::drop-down, QDateEdit::drop-down { subcontrol-origin:padding; subcontrol-position:top right; width:28px; border:0; background:transparent; }
@@ -82,64 +97,255 @@ def money(value):
     return f'{Decimal(value) / 100:.2f}'
 
 
+class LoginSurface(QFrame):
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        for button in self.findChildren(WindowControl, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            button.move(self.width() - (41 if button.close_control else 74), 5)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        bounds = QRectF(self.rect())
+        clip = QPainterPath()
+        clip.addRoundedRect(bounds, 16, 16)
+        painter.setClipPath(clip)
+        gradient = QLinearGradient(0, 0, self.width(), self.height())
+        gradient.setColorAt(0, QColor('#e5eefc'))
+        gradient.setColorAt(0.55, QColor('#f5f8ff'))
+        gradient.setColorAt(1, QColor('#dce8fb'))
+        painter.fillRect(bounds, gradient)
+        upper_wave = QPainterPath()
+        upper_wave.moveTo(self.width() * .48, 115)
+        upper_wave.cubicTo(self.width() * .70, 105, self.width() * .77, 50, self.width(), 80)
+        upper_wave.lineTo(self.width(), 145)
+        upper_wave.closeSubpath()
+        painter.fillPath(upper_wave, QColor(146, 180, 231, 56))
+        second_wave = QPainterPath()
+        second_wave.moveTo(self.width() * .62, 123)
+        second_wave.cubicTo(self.width() * .82, 112, self.width() * .85, 75, self.width(), 86)
+        second_wave.lineTo(self.width(), 145)
+        second_wave.closeSubpath()
+        painter.fillPath(second_wave, QColor(169, 196, 238, 65))
+        wave = QPainterPath()
+        h, w = self.height(), self.width()
+        wave.moveTo(0, h - 30)
+        wave.cubicTo(w * .23, h - 32, w * .29, h + 5, w * .58, h)
+        wave.cubicTo(w * .78, h - 3, w * .87, h - 31, w, h - 20)
+        wave.lineTo(w, h)
+        wave.lineTo(0, h)
+        wave.closeSubpath()
+        painter.fillPath(wave, QColor(150, 183, 232, 65))
+
+
+class WindowControl(QPushButton):
+    def __init__(self, close=False):
+        super().__init__()
+        self.close_control = close
+        self.setObjectName('closeLogin')
+        self.setFixedSize(32, 32)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor('#60748c'), 1.2))
+        if self.close_control:
+            painter.drawLine(12, 12, 20, 20)
+            painter.drawLine(20, 12, 12, 20)
+        else:
+            painter.drawLine(11, 16, 21, 16)
+
+
+class LoginBrand(QLabel):
+    def __init__(self):
+        super().__init__('✦ 拾光 ShiGuang')
+        self.setObjectName('loginBrand')
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        chinese = QFont('Microsoft YaHei UI')
+        chinese.setPixelSize(24)
+        chinese.setBold(True)
+        english = QFont('Microsoft YaHei UI')
+        english.setPixelSize(15)
+        metrics = QFontMetrics(chinese)
+        baseline = (self.height() - metrics.height()) // 2 + metrics.ascent()
+        english_metrics = QFontMetrics(english)
+        group_width = (metrics.horizontalAdvance('✦') + 5 + metrics.horizontalAdvance('拾光')
+                       + 6 + english_metrics.horizontalAdvance('ShiGuang'))
+        x = (self.width() - group_width) // 2
+        painter.setFont(chinese)
+        painter.setPen(QColor('#416fc4'))
+        painter.drawText(x, baseline, '✦')
+        x += metrics.horizontalAdvance('✦') + 5
+        painter.setPen(QColor('#263c60'))
+        painter.drawText(x, baseline, '拾光')
+        x += metrics.horizontalAdvance('拾光') + 6
+        painter.setFont(english)
+        painter.setPen(QColor('#344a6a'))
+        painter.drawText(x, baseline, 'ShiGuang')
+
+
 class Login(QDialog):
     def __init__(self):
         super().__init__()
         self.username = None
         self.setWindowTitle('拾光 · 登录')
-        self.setMinimumSize(460, 620)
-        self.resize(460, 680)
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setObjectName('loginWindow')
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setFixedSize(355, 510)
         self.setStyleSheet(STYLE)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(40, 30, 40, 30)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        surface = LoginSurface()
+        surface.setObjectName('loginSurface')
+        outer.addWidget(surface)
+        layout = QVBoxLayout(surface)
+        layout.setContentsMargins(11, 38, 11, 10)
+        layout.setSpacing(0)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        controls = QHBoxLayout()
+        controls.setSpacing(2)
+        brand = LoginBrand()
+        brand.setFixedWidth(190)
+        brand.setFixedHeight(32)
+        controls.addStretch()
+        controls.addWidget(brand)
+        controls.addStretch()
+        minimize_button = WindowControl()
+        minimize_button.setParent(surface)
+        minimize_button.move(281, 5)
+        minimize_button.setToolTip('最小化')
+        minimize_button.setAccessibleName('最小化登录窗口')
+        minimize_button.clicked.connect(self.showMinimized)
+        close_button = WindowControl(close=True)
+        close_button.setParent(surface)
+        close_button.move(314, 5)
+        close_button.setToolTip('关闭')
+        close_button.setAccessibleName('关闭登录窗口')
+        close_button.clicked.connect(self.reject)
+        layout.addLayout(controls)
+        layout.addSpacing(5)
+        subtitle = QLabel('个人事务与记账管理系统')
+        subtitle.setObjectName('muted')
+        subtitle.setStyleSheet('font-size:12px;')
+        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        subtitle.setFixedHeight(18)
+        layout.addWidget(subtitle)
+        layout.addSpacing(18)
         card = QFrame()
-        card.setObjectName('card')
+        card.setObjectName('loginCard')
         form = QVBoxLayout(card)
-        form.setContentsMargins(30, 28, 30, 28)
-        form.setSpacing(12)
-        brand = QLabel('✦ 拾光')
-        brand.setObjectName('brand')
-        form.addWidget(brand)
+        form.setContentsMargins(21, 18, 21, 18)
+        form.setSpacing(0)
+        card_row = QHBoxLayout()
+        card_row.setContentsMargins(20, 0, 20, 0)
+        card_row.addWidget(card)
+        layout.addLayout(card_row)
         self.auth_title = QLabel('欢迎回来')
         self.auth_title.setObjectName('heading')
+        self.auth_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         form.addWidget(self.auth_title)
+        form.addSpacing(6)
         self.auth_sub = QLabel('从容安排今天的生活')
         self.auth_sub.setObjectName('muted')
+        self.auth_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         form.addWidget(self.auth_sub)
+        form.addSpacing(16)
         self.name = QLineEdit()
         self.name.setPlaceholderText('请输入用户名')
         self.password = QLineEdit()
         self.password.setPlaceholderText('请输入密码')
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
+        self.password.setTextMargins(0, 0, 48, 0)
+        password_controls = QHBoxLayout(self.password)
+        password_controls.setContentsMargins(0, 0, 8, 0)
+        password_controls.addStretch()
+        self.password_toggle = QToolButton(self.password)
+        self.password_toggle.setIcon(QIcon(str(Path(__file__).parent / 'assets' / 'eye-off.svg')))
+        self.password_toggle.setIconSize(QSize(18, 18))
+        self.password_toggle.setToolTip('显示密码')
+        self.password_toggle.setAccessibleName('显示密码')
+        self.password_toggle.setCheckable(True)
+        self.password_toggle.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.password_toggle.toggled.connect(self.toggle_password)
+        password_controls.addWidget(self.password_toggle)
         self.confirm = QLineEdit()
         self.confirm.setPlaceholderText('请再次输入密码')
         self.confirm.setEchoMode(QLineEdit.EchoMode.Password)
-        form.addWidget(QLabel('用户名'))
+        for widget in (self.name, self.password, self.confirm):
+            widget.setFixedHeight(34)
+        form.addLayout(self.field_heading('用户名', 'login-user.svg'))
+        form.addSpacing(4)
         form.addWidget(self.name)
-        form.addWidget(QLabel('密码'))
+        form.addSpacing(13)
+        form.addLayout(self.field_heading('密码', 'login-lock.svg'))
+        form.addSpacing(3)
         form.addWidget(self.password)
         self.confirm_label = QLabel('确认密码')
+        self.confirm_label.setObjectName('fieldLabel')
         form.addWidget(self.confirm_label)
         form.addWidget(self.confirm)
+        form.addSpacing(17)
         self.auth_button = QPushButton('登录')
         self.auth_button.setObjectName('primary')
+        self.auth_button.setFixedHeight(34)
         form.addWidget(self.auth_button)
-        self.switch_button = QPushButton('还没有账号？  注册账号')
+        form.addSpacing(12)
+        switch_row = QHBoxLayout()
+        switch_row.setSpacing(6)
+        switch_row.addStretch()
+        self.switch_prompt = QLabel('还没有账号？')
+        self.switch_prompt.setStyleSheet('font-size:13px; color:#344158;')
+        switch_row.addWidget(self.switch_prompt)
+        self.switch_button = QPushButton('注册账号')
         self.switch_button.setObjectName('link')
-        form.addWidget(self.switch_button)
-        self.note = QLabel('本地账号用于区分数据，数据库文件未加密。')
-        self.note.setObjectName('notice')
-        self.note.setWordWrap(True)
-        form.addWidget(self.note)
-        layout.addStretch()
-        layout.addWidget(card)
-        layout.addStretch()
+        self.switch_button.setStyleSheet('text-align:center; padding:0; font-size:13px;')
+        switch_row.addWidget(self.switch_button)
+        switch_row.addStretch()
+        form.addLayout(switch_row)
+        layout.addSpacing(17)
+        self.note = QLabel('Lost time is never found again.')
+        self.note.setObjectName('loginQuote')
+        self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.note.setWordWrap(False)
+        layout.addWidget(self.note)
         self.registering = False
         self.auth_button.clicked.connect(self.submit)
         self.switch_button.clicked.connect(self.switch_auth)
         self.password.returnPressed.connect(self.submit)
         self.confirm.returnPressed.connect(self.submit)
         self.show_auth_mode()
+        self.name.setFocus()
+
+    @staticmethod
+    def field_heading(text, icon):
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        symbol = QLabel()
+        symbol.setFixedSize(14, 14)
+        symbol.setPixmap(QIcon(str(Path(__file__).parent / 'assets' / icon)).pixmap(14, 14))
+        row.addWidget(symbol)
+        label = QLabel(text)
+        label.setObjectName('fieldLabel')
+        row.addWidget(label)
+        row.addStretch()
+        return row
+
+    def toggle_password(self, visible):
+        self.password.setEchoMode(QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password)
+        icon = 'eye.svg' if visible else 'eye-off.svg'
+        self.password_toggle.setIcon(QIcon(str(Path(__file__).parent / 'assets' / icon)))
+        self.password_toggle.setToolTip('隐藏密码' if visible else '显示密码')
+        self.password_toggle.setAccessibleName('隐藏密码' if visible else '显示密码')
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.windowHandle():
+            self.windowHandle().startSystemMove()
+        super().mousePressEvent(event)
 
     def show_auth_mode(self):
         self.confirm.setVisible(self.registering)
@@ -147,12 +353,15 @@ class Login(QDialog):
         self.auth_title.setText('创建账号' if self.registering else '欢迎回来')
         self.auth_sub.setText('为你的个人空间设置本地账号' if self.registering else '从容安排今天的生活')
         self.auth_button.setText('注册' if self.registering else '登录')
-        self.switch_button.setText('已有账号？  返回登录' if self.registering else '还没有账号？  注册账号')
+        self.switch_prompt.setText('已有账号？' if self.registering else '还没有账号？')
+        self.switch_button.setText('返回登录' if self.registering else '注册账号')
+        self.setFixedSize(355, 575 if self.registering else 510)
 
     def switch_auth(self):
         self.registering = not self.registering
         self.password.clear()
         self.confirm.clear()
+        self.password_toggle.setChecked(False)
         self.show_auth_mode()
 
     def submit(self):
@@ -177,6 +386,7 @@ class Login(QDialog):
             services.register(self.name.text().strip(), self.password.text())
             self.password.clear()
             self.confirm.clear()
+            self.password_toggle.setChecked(False)
             self.registering = False
             self.show_auth_mode()
             QMessageBox.information(self, '注册成功', '账号已创建，请登录。')
