@@ -200,3 +200,17 @@
 - **完成**：根目录 `main.py` 改为调用 `shiguang.app.run()`；将新版仍使用的本地账号与 SQLite 备份逻辑迁入 `shiguang/services.py`，移除原根目录 `services.py`，不再保留旧版界面和手写 Excel 代码。账号 PBKDF2、用户名规则及业务库哈希命名维持原规则。测试、独立手动测试启动命令及 README/总体手册同步调整；历史 Tkinter 版本仍在既有 Git `baseline` 分支。
 - **验证**：Python 3.13、`QT_API=pyqt6`、`QT_QPA_PLATFORM=offscreen`：pytest 25 项通过，`ruff check main.py shiguang tests` 和 `git diff --check` 通过。入口测试确认 `main.py` 调用 V2；临时库验证旧格式账户哈希、旧表读取与写入、账号隔离和批量回滚。旧界面专属测试已移除或改为 V2/格式兼容测试，因此数量与之前 26 项不可直接比较。
 - **限制**：未用真实账号登录或逐行比对真实数据，未做实际桌面重启验证；旧版 CSV GUI 的测试随旧界面移除，V2 相关 CSV 测试仍保留。未改动、迁移、覆盖任何真实数据库，未提交或发布。后续继续执行既有缺陷及桌面验收。
+
+## 2026-12-05：账户入口与品牌位置调整
+
+- **目标与范围**：确认注册用户名要求，将主界面账户入口移至左上角、软件标识移至左下角；修改 `shiguang/app.py` 和本交接记录。
+- **开始状态**：分支 `feature/pyside6-v2`，工作区无未提交变更。
+- **实际完成**：注册原已要求用户名，服务层限制 1～20 位字母、数字、下划线或中文；保留现有账号格式。账户菜单移至侧栏顶部，保留账户设置和退出登录；长用户名省略显示，完整名称可在提示中查看。拾光品牌移至侧栏底部。
+- **验证**：Python 3.13，`QT_API=pyqt6`、`QT_QPA_PLATFORM=offscreen` 下 `pytest -q`：25 项通过；`ruff check shiguang tests` 和 `git diff --check` 通过。测试使用临时数据；未进行真实桌面视觉验收。
+- **下一步与 Git 状态**：等待用户审核；获明确同意后再检查待提交内容及敏感数据，提交并上传。未提交、未推送；未迁移真实数据。
+
+## 2026-12-05：修复 VS Code 虚拟环境缺少依赖
+
+- 截图显示 VS Code 终端激活项目 `.venv`，启动时找不到 PyQt6；该环境基于 D 盘 Python 3.13，原来不读取全局包，环境内仅有 pip。
+- 将本机 `.venv/pyvenv.cfg` 的 `include-system-site-packages` 设置为 `true`，复用已安装的全局依赖。使用该虚拟环境的 Python 验证 PyQt6.QtCore、matplotlib 和 openpyxl 均可导入；未修改全局依赖或真实数据。
+- 该设置属于本机虚拟环境配置；新的环境仍需自行安装项目依赖。尚需用户在 VS Code 中重新运行确认实际窗口。之前的界面变更仍待用户审核，未提交和推送。
