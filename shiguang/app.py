@@ -11,12 +11,12 @@ from pathlib import Path
 os.environ['QT_API'] = 'pyqt6'
 
 from PyQt6.QtCore import QDate, QEvent, QRectF, QSize, QTimer, Qt  # noqa: I001
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QRegion
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QApplication, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
-    QFrame, QGridLayout, QScrollArea, QMenu, QInputDialog, QSizeGrip, QSizePolicy, QToolButton,
+    QCheckBox, QFrame, QGridLayout, QScrollArea, QMenu, QInputDialog, QSizeGrip, QToolButton, QSizePolicy,
 )
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -101,6 +101,7 @@ QMainWindow#mainWindow QScrollArea#homeScroll, QMainWindow#mainWindow QWidget#ho
 QMainWindow#mainWindow QWidget#homeViewport, QMainWindow#mainWindow QStackedWidget#pages,
 QMainWindow#mainWindow QStackedWidget#homeChartStack, QMainWindow#mainWindow QWidget#homeEmpty,
 QMainWindow#mainWindow QWidget#recentEmpty { background:transparent; border:0; }
+QMainWindow#mainWindow QWidget#homeRow { background:transparent; }
 QMainWindow#mainWindow QFrame#homeCard { background:#fbfcff; border:1px solid #cfdefb; border-radius:14px; }
 QMainWindow#mainWindow QFrame#homeCard QLabel { background:transparent; color:#183b72; border:0; }
 QMainWindow#mainWindow QFrame#homeCard QLabel#section { font-size:18px; font-weight:700; }
@@ -108,9 +109,26 @@ QMainWindow#mainWindow QFrame#homeCard QLabel#metric { font-size:25px; font-weig
 QMainWindow#mainWindow QFrame#homeCard QLabel#notice { background:#e8f0fe; color:#284d83; border-radius:8px; padding:14px; }
 QMainWindow#mainWindow QPushButton#homePrimary { background:#346bda; border:1px solid #346bda; color:white; }
 QMainWindow#mainWindow QPushButton#homePrimary:hover { background:#285ac3; }
-QMainWindow#mainWindow QPushButton#homeSecondary { background:transparent; border:1px solid #a7c3f9; color:#234b89; }
+QMainWindow#mainWindow QPushButton#homeSecondary { background:#e4effd; border:1px solid #bdd2ed; color:#153a73; }
 QMainWindow#mainWindow QPushButton#metricArrow { background:#e9f1ff; border:0; border-radius:14px; padding:0; color:#2160d9; font-size:18px; }
 QMainWindow#mainWindow QPushButton#metricArrow:hover { background:#d5e5ff; }
+QMainWindow#mainWindow QFrame#card { background:#fbfcff; border:1px solid #cedefa; border-radius:14px; }
+QMainWindow#mainWindow QTableWidget { background:white; alternate-background-color:#f3f7fd; color:#173866; }
+QMainWindow#mainWindow QHeaderView::section { background:#eef4fc; color:#244575; }
+QMainWindow#mainWindow QPushButton#primary { background:#315f9b; border-color:#315f9b; }
+QMainWindow#mainWindow QPushButton#primary:hover { background:#244c83; }
+QMainWindow#mainWindow QFrame#homeCard QLabel#timelineGroup { background:#e1edfc; color:#163b72; border-radius:12px; padding:1px 13px; font-weight:700; }
+QMainWindow#mainWindow QFrame#homeCard QLabel#balanceValue { color:#153c73; font-size:25px; font-weight:700; }
+QMainWindow#mainWindow QFrame#balancePanel { background:#e8f1fc; border:0; border-bottom:1px solid #d9af68; border-radius:10px; }
+QMainWindow#mainWindow QFrame#homeCard QLabel#incomeValue { color:#628d70; }
+QMainWindow#mainWindow QFrame#homeCard QLabel#expenseValue { color:#d67d78; }
+QMainWindow#mainWindow QCheckBox#homeTask { background:transparent; color:#183b72; spacing:8px; }
+QMainWindow#mainWindow QCheckBox#homeTask::indicator { width:14px; height:14px; border:1px solid #92b0d5; border-radius:3px; background:white; }
+QMainWindow#mainWindow QCheckBox#homeTask::indicator:checked { background:#315f9b; border-color:#315f9b; }
+QMainWindow#mainWindow QPushButton#taskPrimary { background:#214a7c; color:white; border:1px solid #d9af68; border-radius:15px; padding:2px 16px; }
+QMainWindow#mainWindow QPushButton#taskPrimary:hover { background:#173961; }
+QMainWindow#mainWindow QFrame#timelineRule, QMainWindow#mainWindow QFrame#financeRule { background:#d2e1f3; border:0; }
+QMainWindow#mainWindow QWidget#previewTaskRow { background:transparent; border-bottom:1px solid #d2e1f3; }
 """.replace('__CHEVRON__', (Path(__file__).parent / 'assets' / 'chevron.svg').as_posix())
 
 def chart_font():
@@ -123,6 +141,10 @@ def chart_font():
 
 def money(value):
     return f'{Decimal(value) / 100:.2f}'
+
+
+def home_money(value):
+    return f'{Decimal(value) / 100:,.2f}'
 
 
 class LoginSurface(QFrame):
@@ -557,17 +579,41 @@ class DawnContent(QWidget):
             fade.setColorAt(.65, color)
             fade.setColorAt(1, QColor(color.red(), color.green(), color.blue(), 0))
             painter.fillPath(wave, fade)
+        accent = QPainterPath()
+        accent.moveTo(self.width() * .40, 130)
+        accent.cubicTo(self.width() * .56, 130, self.width() * .67, 45, self.width() * .78, 96)
+        accent.cubicTo(self.width() * .88, 110, self.width() * .91, 45, self.width(), 57)
+        painter.setPen(QPen(QColor(205, 169, 105, 155), 1))
+        painter.drawPath(accent)
+        painter.setPen(Qt.PenStyle.NoPen)
+        stars = ((.57, 46, 1.5, 125), (.67, 32, 2, 145), (.75, 49, 1.5, 130),
+                 (.81, 27, 2.5, 155), (.86, 44, 3.5, 205), (.84, 16, 1.5, 145),
+                 (.91, 43, 2, 150), (.94, 42, 1.5, 130)) if self.window().pages.currentIndex() == 0 else ()
+        for x, y, size, opacity in stars:
+            painter.setBrush(QColor(218, 190, 139, opacity))
+            cx = self.width() * x
+            star = QPainterPath()
+            star.moveTo(cx, y - size)
+            star.quadTo(cx + size * .2, y - size * .2, cx + size, y)
+            star.quadTo(cx + size * .2, y + size * .2, cx, y + size)
+            star.quadTo(cx - size * .2, y + size * .2, cx - size, y)
+            star.quadTo(cx - size * .2, y - size * .2, cx, y - size)
+            painter.drawPath(star)
 
 
 class MainHeader(QWidget):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self.window().windowHandle():
             self.window().windowHandle().startSystemMove()
+            event.accept()
+            return
         super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.window().toggle_maximized()
+            event.accept()
+            return
         super().mouseDoubleClickEvent(event)
 
 
@@ -592,11 +638,96 @@ class MainWindowControl(QPushButton):
             painter.drawLine(20, 12, 12, 20)
 
 
+class TimelineMarker(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setFixedWidth(16)
+        self.setMinimumHeight(20)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor('#b8cfe9'), 1))
+        painter.drawLine(8, 0, 8, self.height())
+        painter.setPen(QPen(QColor('#c99c58'), 2))
+        painter.setBrush(QColor('#fafbfd'))
+        painter.drawEllipse(4, 6, 8, 8)
+
+
+class PreviewCheckBox(QCheckBox):
+    def __init__(self, title):
+        super().__init__()
+        self.full_title = title
+        self.setToolTip(title)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setText(title)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.setText(self.fontMetrics().elidedText(
+            self.full_title, Qt.TextElideMode.ElideRight, max(0, self.width() - 25)))
+
+
+class FinanceIcon(QWidget):
+    def __init__(self, income):
+        super().__init__()
+        self.income = income
+        self.setFixedSize(34, 34)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor('#edf4eb' if self.income else '#f8f1e8'))
+        painter.drawRoundedRect(self.rect(), 8, 8)
+        painter.setPen(QPen(QColor('#628d70' if self.income else '#c18b42'), 1.6))
+        if self.income:
+            painter.drawRoundedRect(8, 10, 19, 15, 3, 3)
+            painter.drawLine(10, 10, 23, 7)
+            painter.drawLine(21, 17, 27, 17)
+        else:
+            painter.drawLine(11, 8, 11, 26)
+            painter.drawLine(8, 8, 8, 14)
+            painter.drawLine(14, 8, 14, 14)
+            painter.drawLine(8, 14, 14, 14)
+            painter.drawRoundedRect(19, 8, 6, 11, 3, 3)
+            painter.drawLine(22, 19, 22, 26)
+
+
+class WindowOutline(QWidget):
+    """Composite the rounded edge over the window contents without intercepting input."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect())
+        if not self.window().isMaximized():
+            outside = QPainterPath()
+            outside.addRect(rect)
+            rounded = QPainterPath()
+            rounded.addRoundedRect(rect, 14, 14)
+            outside = outside.subtracted(rounded)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+            painter.fillPath(outside, Qt.GlobalColor.transparent)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            painter.setPen(QPen(QColor('#c9dcf5'), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(rect.adjusted(.5, .5, -.5, -.5), 13.5, 13.5)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, username, path):
         super().__init__()
         self.setObjectName('mainWindow')
+        self._closing = False
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.username = username
         self.repo = Repository(path)
         self.business = BusinessService(self.repo)
@@ -614,6 +745,7 @@ class MainWindow(QMainWindow):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         side = QFrame()
+        self.sidebar = side
         side.setObjectName('sidebar')
         side.setFixedWidth(210)
         nav = QVBoxLayout(side)
@@ -641,7 +773,7 @@ class MainWindow(QMainWindow):
         nav.addSpacing(35)
         nav.addWidget(note)
         nav.addStretch()
-        brand = QLabel('✦ 拾光')
+        brand = QLabel('<span style="color:#c69a57">✦</span> 拾光')
         brand.setObjectName('brand')
         nav.addWidget(brand)
         sub = QLabel('SHIGUANG · 个人管理')
@@ -649,9 +781,11 @@ class MainWindow(QMainWindow):
         nav.addWidget(sub)
         outer.addWidget(side)
         content = DawnContent()
+        self.dawn_content = content
         content.setObjectName('dawnContent')
         content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(36, 30, 36, 22)
+        self.content_layout = content_layout
+        content_layout.setContentsMargins(24, 30, 24, 22)
         content_layout.setSpacing(18)
         header = MainHeader()
         header.setObjectName('mainHeader')
@@ -660,7 +794,7 @@ class MainWindow(QMainWindow):
         top_text = QVBoxLayout()
         self.page_title = QLabel('首页')
         self.page_title.setObjectName('heading')
-        self.page_subtitle = QLabel('今天也把生活安排得井井有条')
+        self.page_subtitle = QLabel(self.home_subtitle())
         self.page_subtitle.setObjectName('pageSubtitle')
         top_text.addWidget(self.page_title)
         top_text.addWidget(self.page_subtitle)
@@ -688,6 +822,9 @@ class MainWindow(QMainWindow):
         self.resize_grip.resize(self.resize_grip.sizeHint())
         self.resize_grip.move(self.width() - self.resize_grip.width(),
                               self.height() - self.resize_grip.height())
+        self.window_outline = WindowOutline(root)
+        self.window_outline.show()
+        self.window_outline.raise_()
         self.update_window_frame()
         self.make_home()
         self.make_list('tasks')
@@ -706,9 +843,35 @@ class MainWindow(QMainWindow):
     def toggle_maximized(self):
         self.showNormal() if self.isMaximized() else self.showMaximized()
 
+    def mousePressEvent(self, event):
+        if (event.button() == Qt.MouseButton.LeftButton and event.position().y() < 30
+                and self.windowHandle()):
+            self.windowHandle().startSystemMove()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and event.position().y() < 30:
+            self.toggle_maximized()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if hasattr(self, 'sidebar'):
+            self.sidebar.setFixedWidth(round(self.width() * .167))
+        if hasattr(self, 'timeline_groups'):
+            columns = 2 if self.width() >= 1100 else 1
+            if columns != getattr(self, '_timeline_columns', None):
+                self._timeline_columns = columns
+                QTimer.singleShot(0, self.refresh_resized_home_timeline)
         self.update_window_frame()
+
+    def refresh_resized_home_timeline(self):
+        if not self._closing:
+            self.refresh_home_timeline(self.repo.list('tasks'), date.today().isoformat())
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -719,12 +882,9 @@ class MainWindow(QMainWindow):
         if hasattr(self, 'window_buttons'):
             for index, button in enumerate(self.window_buttons):
                 button.move(self.width() - 108 + index * 34, 5)
-        if self.isMaximized():
-            self.clearMask()
-        else:
-            shape = QPainterPath()
-            shape.addRoundedRect(QRectF(0, 0, self.width(), self.height()), 14, 14)
-            self.setMask(QRegion(shape.toFillPolygon().toPolygon()))
+        if hasattr(self, 'window_outline'):
+            self.window_outline.setGeometry(0, 0, self.width(), self.height())
+            self.window_outline.update()
         if hasattr(self, 'resize_grip'):
             self.resize_grip.move(self.width() - self.resize_grip.width(),
                                   self.height() - self.resize_grip.height())
@@ -734,7 +894,7 @@ class MainWindow(QMainWindow):
         if title == '首页':
             page.setObjectName('homePage')
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 8 if title == '首页' else 0)
+        layout.setContentsMargins(0, 13 if title == '首页' else 0, 0, 8 if title == '首页' else 0)
         layout.setSpacing(14)
         scroll = QScrollArea()
         if title == '首页':
@@ -782,6 +942,10 @@ class MainWindow(QMainWindow):
             label.setObjectName('muted')
             value = QLabel('0')
             value.setObjectName('metric')
+            if index == 2:
+                value.setStyleSheet('color:#668e74;')
+            elif index == 3:
+                value.setStyleSheet('color:#d98279;')
             box.addWidget(label)
             values = QHBoxLayout()
             values.addWidget(value, 1)
@@ -796,74 +960,216 @@ class MainWindow(QMainWindow):
             metrics.addWidget(frame, 1)
             self.metric_values.append(value)
         layout.addLayout(metrics)
-        body = QHBoxLayout()
-        body.setSpacing(16)
-        left = QVBoxLayout()
-        left.setSpacing(16)
-        recent_card, recent_layout = self.home_card('近期待办')
-        self.recent_stack = QStackedWidget()
-        self.recent_stack.setObjectName('homeChartStack')
-        recent_empty = QWidget()
-        recent_empty.setObjectName('recentEmpty')
-        recent_empty_layout = QVBoxLayout(recent_empty)
-        recent_empty_layout.setContentsMargins(0, 0, 0, 0)
-        recent_empty_layout.addStretch()
-        recent_empty_layout.addWidget(self.empty_icon('home-tasks-empty.svg'))
-        recent_empty_label = QLabel('暂无待办')
-        recent_empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        recent_empty_layout.addWidget(recent_empty_label)
-        recent_empty_layout.addStretch()
-        self.recent_stack.addWidget(recent_empty)
-        self.recent = QLabel()
-        self.recent.setWordWrap(True)
-        self.recent_stack.addWidget(self.recent)
-        recent_layout.addWidget(self.recent_stack, 1)
-        view_tasks = QPushButton('查看全部  →')
+
+        tasks_card, tasks_layout = self.home_card()
+        tasks_layout.setContentsMargins(20, 10, 20, 10)
+        tasks_layout.setSpacing(6)
+        task_header = QHBoxLayout()
+        title = QLabel('待办')
+        title.setObjectName('section')
+        task_header.addWidget(title)
+        add_task = QPushButton('＋ 新建待办')
+        add_task.setObjectName('taskPrimary')
+        add_task.setFixedHeight(30)
+        add_task.clicked.connect(lambda: self.edit('tasks'))
+        task_header.addWidget(add_task)
+        task_header.addStretch()
+        view_tasks = QPushButton('查看全部 →')
         view_tasks.setObjectName('link')
         view_tasks.clicked.connect(lambda: self.navigate(1))
-        recent_layout.addWidget(view_tasks)
-        left.addWidget(recent_card, 1)
-        chart_card, chart_layout = self.home_card('本月收支')
-        self.figure = Figure(figsize=(6, 2.4), layout='tight', facecolor='#fbfcff')
-        self.canvas = FigureCanvasQTAgg(self.figure)
-        self.canvas.setMinimumHeight(100)
-        self.canvas.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
-        self.chart_stack = QStackedWidget()
-        self.chart_stack.setObjectName('homeChartStack')
-        empty_chart = QWidget()
-        empty_chart.setObjectName('homeEmpty')
-        empty_layout = QVBoxLayout(empty_chart)
-        empty_layout.setContentsMargins(0, 0, 0, 0)
-        empty_layout.addStretch()
-        empty_layout.addWidget(self.empty_icon('home-wallet-empty.svg'))
-        empty_label = QLabel('本月暂无收支记录')
-        empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        empty_layout.addWidget(empty_label)
-        empty_layout.addStretch()
-        self.chart_stack.addWidget(empty_chart)
-        self.chart_stack.addWidget(self.canvas)
-        chart_layout.addWidget(self.chart_stack, 1)
-        left.addWidget(chart_card, 1)
-        body.addLayout(left, 7)
-        right = QVBoxLayout()
-        right.setSpacing(16)
-        quick, quick_layout = self.home_card('快捷操作')
-        for text, table in [('＋ 新建待办', 'tasks'), ('＋ 记一笔', 'transactions')]:
-            button = QPushButton(text)
-            button.setObjectName('homePrimary' if table == 'tasks' else 'homeSecondary')
-            button.clicked.connect(lambda checked=False, t=table: self.edit(t))
-            quick_layout.addWidget(button)
-        quick_layout.addStretch()
-        right.addWidget(quick, 1)
-        tip, tip_layout = self.home_card('今日提示')
-        notice = QLabel('提醒仅在程序运行时生效。')
-        notice.setObjectName('notice')
-        notice.setWordWrap(True)
-        tip_layout.addWidget(notice)
-        tip_layout.addStretch()
-        right.addWidget(tip, 1)
-        body.addLayout(right, 5)
-        layout.addLayout(body, 1)
+        task_header.addWidget(view_tasks)
+        tasks_layout.addLayout(task_header)
+        self.timeline_groups = {}
+        timeline = QVBoxLayout()
+        timeline.setSpacing(0)
+        for group in ('逾期', '今天', '接下来'):
+            row = QHBoxLayout()
+            row.setSpacing(12)
+            marker = TimelineMarker()
+            row.addWidget(marker)
+            column = QVBoxLayout()
+            column.setSpacing(1)
+            badge = QLabel(group)
+            badge.setObjectName('timelineGroup')
+            badge.setFixedHeight(24)
+            column.addWidget(badge, 0, Qt.AlignmentFlag.AlignLeft)
+            entries = QVBoxLayout()
+            entries.setSpacing(2)
+            column.addLayout(entries, 1)
+            if group != '接下来':
+                separator = QFrame()
+                separator.setObjectName('timelineRule')
+                separator.setFixedHeight(1)
+                column.addWidget(separator)
+                column.addSpacing(6)
+            row.addLayout(column, 1)
+            timeline.addLayout(row, 1)
+            self.timeline_groups[group] = entries
+        tasks_layout.addLayout(timeline, 1)
+        layout.addWidget(tasks_card, 1)
+
+        finance, finance_layout = self.home_card()
+        finance_row = QHBoxLayout()
+        finance_row.setSpacing(18)
+        balance_panel = QFrame()
+        balance_panel.setObjectName('balancePanel')
+        balance_box = QVBoxLayout(balance_panel)
+        balance_box.setContentsMargins(14, 10, 14, 10)
+        balance_title = QLabel('本月结余')
+        balance_title.setObjectName('section')
+        self.balance_value = QLabel('¥ 0.00')
+        self.balance_value.setObjectName('balanceValue')
+        balance_box.addWidget(balance_title)
+        balance_box.addWidget(self.balance_value)
+        finance_row.addWidget(balance_panel, 3)
+        rule = QFrame()
+        rule.setObjectName('financeRule')
+        rule.setFixedWidth(1)
+        finance_row.addWidget(rule)
+        self.recent_transactions = QVBoxLayout()
+        self.recent_transactions.setSpacing(5)
+        finance_row.addLayout(self.recent_transactions, 5)
+        rule = QFrame()
+        rule.setObjectName('financeRule')
+        rule.setFixedWidth(1)
+        finance_row.addWidget(rule)
+        add_transaction = QPushButton('＋ 记一笔')
+        add_transaction.setObjectName('homeSecondary')
+        add_transaction.clicked.connect(lambda: self.edit('transactions'))
+        action_column = QHBoxLayout()
+        action_column.setContentsMargins(6, 0, 6, 0)
+        action_column.addWidget(add_transaction)
+        finance_row.addLayout(action_column, 2)
+        finance_layout.addLayout(finance_row)
+        layout.addWidget(finance)
+
+    @staticmethod
+    def clear_home_rows(layout):
+        while layout.count():
+            item = layout.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
+
+    def set_home_task_done(self, row_id, checked):
+        row = next((r for r in self.repo.list('tasks') if r['id'] == row_id), None)
+        if row is None:
+            self.refresh_all()
+            return
+        values = [row[k] for k in ('title', 'due_date', 'category', 'priority', 'done', 'note')]
+        values[4] = int(checked)
+        try:
+            self.business.update('tasks', row_id, values)
+            QTimer.singleShot(0, self.refresh_all)
+        except (ValueError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, '无法更新待办', str(exc))
+            QTimer.singleShot(0, self.refresh_all)
+
+    def refresh_home_timeline(self, tasks, today):
+        pending = sorted((r for r in tasks if not r['done']), key=lambda r: (r['due_date'], r['id']))
+        groups = {
+            '逾期': [r for r in pending if r['due_date'] < today],
+            '今天': [r for r in pending if r['due_date'] == today],
+            '接下来': [r for r in pending if r['due_date'] > today],
+        }
+        for group, rows in groups.items():
+            layout = self.timeline_groups[group]
+            self.clear_home_rows(layout)
+            columns = 2 if self.width() >= 1100 else 1
+            limit = 2 * columns
+            grid_holder = QWidget()
+            grid_holder.setObjectName('homeRow')
+            grid_holder.setMinimumHeight(42)
+            grid_holder.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+            grid = QGridLayout(grid_holder)
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setHorizontalSpacing(18)
+            grid.setVerticalSpacing(2)
+            for column in range(columns):
+                grid.setColumnStretch(column, 1)
+                grid.setColumnMinimumWidth(column, 120)
+            grid.setRowMinimumHeight(0, 20)
+            grid.setRowStretch(0, 1)
+            if len(rows) > columns:
+                grid.setRowMinimumHeight(1, 20)
+                grid.setRowStretch(1, 1)
+            if columns == 2 and len(rows) < 2:
+                placeholder = QWidget()
+                placeholder.setObjectName('homeRow')
+                grid.addWidget(placeholder, 0, 1)
+            if not rows:
+                empty = QLabel({'逾期': '暂无逾期待办', '今天': '今天暂无待办', '接下来': '暂无后续待办'}[group])
+                empty.setObjectName('muted')
+                grid.addWidget(empty, 0, 0)
+            for index, row in enumerate(rows[:limit]):
+                holder = QWidget()
+                holder.setObjectName('previewTaskRow' if index + columns < min(len(rows), limit) else 'homeRow')
+                line = QHBoxLayout(holder)
+                line.setContentsMargins(0, 0, 0, 0)
+                checkbox = PreviewCheckBox(row['title'])
+                checkbox.setObjectName('homeTask')
+                checkbox.setProperty('task_id', row['id'])
+                checkbox.toggled.connect(lambda checked, task_id=row['id']: self.set_home_task_done(task_id, checked))
+                line.addWidget(checkbox, 1)
+                due = QLabel(row['due_date'][5:].replace('-', '月') + '日')
+                due.setObjectName('homeTaskDate')
+                due.setFixedWidth(72)
+                due.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                line.addWidget(due)
+                grid.addWidget(holder, index // columns, index % columns)
+            layout.addWidget(grid_holder, 1)
+            if len(rows) > limit:
+                more = QPushButton(f'还有 {len(rows) - limit} 项')
+                more.setObjectName('link')
+                more.setStyleSheet('padding: 0;')
+                more.clicked.connect(self.show_all_home_tasks)
+            else:
+                more = QLabel('暂无更多')
+                more.setObjectName('muted')
+            more.setFixedHeight(20)
+            layout.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
+
+    def show_all_home_tasks(self):
+        search, state, start, end = self.filters['tasks']
+        search.clear()
+        state.setCurrentIndex(0)
+        start.setDate(start.minimumDate())
+        end.setDate(end.minimumDate())
+        self.navigate(1)
+
+    def refresh_home_finance(self, rows, income, expense):
+        difference = income - expense
+        self.balance_value.setText(('−¥ ' if difference < 0 else '¥ ') + home_money(abs(difference)))
+        self.clear_home_rows(self.recent_transactions)
+        if not rows:
+            empty = QLabel('暂无收支记录')
+            empty.setObjectName('muted')
+            self.recent_transactions.addWidget(empty)
+            return
+        for index, row in enumerate(rows[:2]):
+            if index:
+                separator = QFrame()
+                separator.setObjectName('timelineRule')
+                separator.setFixedHeight(1)
+                self.recent_transactions.addWidget(separator)
+            holder = QWidget()
+            holder.setObjectName('homeRow')
+            line = QHBoxLayout(holder)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.addWidget(FinanceIcon(row['type'] == '收入'))
+            details = QVBoxLayout()
+            details.setSpacing(0)
+            description = QLabel(row['note'] or row['category'])
+            description.setToolTip(description.text())
+            details.addWidget(description)
+            date_label = QLabel(row['date'][5:].replace('-', '月') + '日')
+            date_label.setObjectName('muted')
+            details.addWidget(date_label)
+            line.addLayout(details, 1)
+            amount = QLabel(('＋¥ ' if row['type'] == '收入' else '−¥ ') + home_money(row['amount']))
+            amount.setObjectName('incomeValue' if row['type'] == '收入' else 'expenseValue')
+            line.addWidget(amount)
+            self.recent_transactions.addWidget(holder)
 
     def make_list(self, table):
         tasks = table == 'tasks'
@@ -1100,14 +1406,21 @@ class MainWindow(QMainWindow):
 
     def navigate(self, index):
         self.refresh_all()
+        self.content_layout.setContentsMargins(24 if index == 0 else 36, 30, 24 if index == 0 else 36, 22)
         self.pages.setCurrentIndex(index)
+        self.dawn_content.update()
         titles = ('首页', '待办', '记账', '数据中心', '设置')
-        subtitles = ('今天也把生活安排得井井有条', '记录要做的事，按自己的节奏完成',
+        subtitles = (self.home_subtitle(), '记录要做的事，按自己的节奏完成',
                      '看见收支，让每一笔都有迹可循', '导入、导出与安全备份', '管理账号和使用偏好')
         self.page_title.setText(titles[index])
         self.page_subtitle.setText(subtitles[index])
         for i, button in enumerate(self.nav_buttons):
             button.setChecked(i == index)
+
+    @staticmethod
+    def home_subtitle():
+        today = date.today()
+        return f'<b>{today.year}年{today.month}月{today.day}日</b>　 |　 不用一次做完，先做好眼前这一件。'
 
     def open_metric(self, index):
         today = QDate.currentDate()
@@ -1287,22 +1600,11 @@ class MainWindow(QMainWindow):
         expense = sum(r['amount'] for r in monthly if r['type'] == '支出')
         metric_data = (f"{sum(r['due_date'] == today for r in tasks)} 项",
                        f"{sum(r['due_date'] == today and r['done'] for r in tasks)} 项",
-                       f'¥ {money(income)}', f'¥ {money(expense)}')
+                       f'¥ {home_money(income)}', f'¥ {home_money(expense)}')
         for label, value in zip(self.metric_values, metric_data):
             label.setText(value)
-        pending = [r for r in tasks if not r['done']][:5]
-        self.recent.setText('\n'.join(f"{r['due_date']}　{r['title']}" for r in pending))
-        self.recent_stack.setCurrentIndex(1 if pending else 0)
-        self.chart_stack.setCurrentIndex(1 if monthly else 0)
-        if monthly:
-            self.figure.clear()
-            ax = self.figure.add_subplot(111)
-            ax.bar(['收入', '支出'], [income / 100, expense / 100], color=['#65b59c', '#eb987f'])
-            ax.set_ylim(bottom=0, top=max(income, expense) / 100 * 1.2 or 1)
-            ax.set_title('本月收支', fontproperties=chart_font())
-            for label in ax.get_xticklabels():
-                label.set_fontproperties(chart_font())
-            self.canvas.draw()
+        self.refresh_home_timeline(tasks, today)
+        self.refresh_home_finance(self.repo.list('transactions'), income, expense)
 
     def reminders(self):
         if not self.isVisible():
@@ -1489,6 +1791,7 @@ class MainWindow(QMainWindow):
         self.setProperty('logout', True)
 
     def closeEvent(self, event):
+        self._closing = True
         self.timer.stop()
         self.repo.close()
         super().closeEvent(event)

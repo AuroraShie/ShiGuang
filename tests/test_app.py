@@ -4,6 +4,127 @@ from shiguang import services
 from shiguang.app import MainWindow, RecordDialog
 
 
+def test_top_blank_area_toggles_window_size(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QPoint, Qt
+
+    monkeypatch.setattr(services, 'DATA', tmp_path)
+    window = MainWindow('drag', services.user_db('drag'))
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.mouseDClick(window.centralWidget(), Qt.MouseButton.LeftButton, pos=QPoint(400, 12))
+    assert window.isMaximized()
+    qtbot.mouseDClick(window.centralWidget(), Qt.MouseButton.LeftButton, pos=QPoint(400, 12))
+    assert not window.isMaximized()
+    window.close()
+
+
+def test_main_window_has_smooth_corners_and_opaque_maximized_edges(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtCore import Qt
+
+    monkeypatch.setattr(services, 'DATA', tmp_path)
+    window = MainWindow('frame', services.user_db('frame'))
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.wait(100)
+    image = window.grab().toImage()
+    width, height = image.width(), image.height()
+    corners = [(0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)]
+    assert all(image.pixelColor(x, y).alpha() == 0 for x, y in corners)
+    for left, top in ((0, 0), (width - 25, 0), (0, height - 25), (width - 25, height - 25)):
+        assert any(0 < image.pixelColor(x, y).alpha() < 255
+                   for x in range(left, left + 25) for y in range(top, top + 25))
+    assert window.window_outline.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    window.showMaximized()
+    qtbot.wait(100)
+    image = window.grab().toImage()
+    width, height = image.width(), image.height()
+    assert all(image.pixelColor(x, y).alpha() == 255
+               for x, y in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)))
+    window.close()
+
+
+def test_home_dates_align_across_groups_and_window_sizes(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QDate, QPoint, Qt
+    from PyQt6.QtWidgets import QLabel
+
+    monkeypatch.setattr(services, 'DATA', tmp_path)
+    window = MainWindow('alignment', services.user_db('alignment'))
+    qtbot.addWidget(window)
+    today = QDate.currentDate()
+    window.business.add_many('tasks', [
+        [title, today.addDays(offset).toString('yyyy-MM-dd'), '学习', '中', '0', '']
+        for title, offset in [('单条', -1), ('长标题' * 30, 0), ('第二条', 0), ('未来', 1)]
+    ])
+    window.resize(1140, 740)
+    window.show()
+    window.refresh_all()
+    qtbot.wait(100)
+
+    def date_edges():
+        labels = [label for label in window.findChildren(QLabel, 'homeTaskDate') if label.isVisible()]
+        assert all(label.width() == 72 and label.alignment() & Qt.AlignmentFlag.AlignRight for label in labels)
+        return sorted(label.mapTo(window, QPoint(label.width(), 0)).x() for label in labels)
+
+    wide = date_edges()
+    assert len(wide) == 4 and wide[0] == wide[1] == wide[2] and wide[3] > wide[2]
+    window.resize(960, 640)
+    qtbot.wait(100)
+    narrow = date_edges()
+    assert len(narrow) == 4 and len(set(narrow)) == 1
+    window.close()
+
+
+def test_home_task_preview_resizes_and_opens_all(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QDate
+    from PyQt6.QtWidgets import QCheckBox, QPushButton
+
+    monkeypatch.setattr(services, 'DATA', tmp_path)
+    window = MainWindow('preview', services.user_db('preview'))
+    qtbot.addWidget(window)
+    window.resize(1140, 740)
+    window.show()
+    today = QDate.currentDate().toString('yyyy-MM-dd')
+    title = '很长的待办标题' * 15
+    window.business.add_many('tasks', [[f'{title}{i}', today, '学习', '中', '0', ''] for i in range(6)])
+    window.refresh_all()
+    qtbot.wait(100)
+    boxes = [b for b in window.findChildren(QCheckBox, 'homeTask') if b.isVisible()]
+    assert len(boxes) == 4
+    assert boxes[0].text().endswith('…')
+    assert boxes[0].toolTip().startswith(title)
+    assert len({b.mapTo(window, b.rect().topLeft()).x() for b in boxes}) == 2
+    window.resize(960, 640)
+    qtbot.wait(100)
+    boxes = [b for b in window.findChildren(QCheckBox, 'homeTask') if b.isVisible()]
+    assert len(boxes) == 2
+    more = next(b for b in window.findChildren(QPushButton, 'link')
+                if b.isVisible() and b.text() == '还有 4 项')
+    more.click()
+    assert window.pages.currentIndex() == 1
+    assert window.tables['tasks'].rowCount() == 6
+    window.close()
+
+
+def test_home_task_completion_updates_metrics(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QDate, QPoint, Qt
+    from PyQt6.QtWidgets import QCheckBox
+
+    monkeypatch.setattr(services, 'DATA', tmp_path)
+    window = MainWindow('timeline', services.user_db('timeline'))
+    qtbot.addWidget(window)
+    window.show()
+    today = QDate.currentDate().toString('yyyy-MM-dd')
+    window.business.add_many('tasks', [['测试待办', today, '学习', '中', '0', '']])
+    window.refresh_all()
+    qtbot.wait(50)
+    checkbox = next(box for box in window.findChildren(QCheckBox, 'homeTask')
+                    if box.text() == '测试待办' and box.isVisible())
+    qtbot.mouseClick(checkbox, Qt.MouseButton.LeftButton, pos=QPoint(8, checkbox.height() // 2))
+    qtbot.waitUntil(lambda: window.repo.list('tasks')[0]['done'] == 1)
+    qtbot.waitUntil(lambda: window.metric_values[1].text() == '1 项')
+    window.close()
+
+
 def test_main_window_persistence_and_account_isolation(qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(services, 'DATA', tmp_path)
     first = MainWindow('a', services.user_db('a'))
@@ -104,7 +225,7 @@ def test_empty_states_selection_and_date_range(qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(services, 'DATA', tmp_path)
     window = MainWindow('a', services.user_db('a'))
     qtbot.addWidget(window)
-    assert window.chart_stack.currentIndex() == 0
+    assert window.balance_value.text() == '¥ 0.00'
     assert window.empty_states['tasks'][1].text() == '还没有待办事项'
     assert window.empty_states['transactions'][1].text() == '还没有收支记录'
     assert all(not button.isEnabled() for button in window.row_actions['tasks'])
@@ -131,7 +252,7 @@ def test_empty_states_selection_and_date_range(qtbot, tmp_path, monkeypatch):
     window.close()
 
 
-def test_chart_empty_and_populated(qtbot, tmp_path, monkeypatch):
+def test_home_balance_and_category_chart(qtbot, tmp_path, monkeypatch):
     from datetime import date
 
     monkeypatch.setattr(services, 'DATA', tmp_path)
@@ -139,8 +260,7 @@ def test_chart_empty_and_populated(qtbot, tmp_path, monkeypatch):
     qtbot.addWidget(window)
     window.business.add_many('transactions', [[date.today().isoformat(), '支出', '餐饮', '1.20', '']])
     window.refresh_all()
-    assert window.chart_stack.currentIndex() == 1
-    assert window.figure.axes[0].get_ylim()[0] == 0
+    assert window.balance_value.text() == '−¥ 1.20'
     assert window.category_summary.text() == '餐饮    ¥ 1.20'
     assert len(window.pie_figure.axes) == 1
     window.close()
