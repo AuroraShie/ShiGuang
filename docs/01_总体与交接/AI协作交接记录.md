@@ -386,3 +386,57 @@
 
 - `shiguang/app.py` 调整组内预览按可用高度分布，单行和双行分别安排空间；分割线与下一组标题间增加 6 逻辑像素间距。保留日期右对齐、长标题省略及组数限制。
 - Windows Qt 经 `main.py`、临时数据及测试钩子跳过登录，查看空态、单行、双行及长标题，1280×800 截图 `E:\DS\python\shiguang-review-20261208\timeline-inner-spacing-02-home-data.png`，无纵向滚动；960×640 滚动范围 102，可到底部。勾选、指标导航和记账入口点测通过；离屏 pytest 30 项和 Ruff 通过。真实数据未改，未提交或推送；用户需重启程序查看。
+
+## 2026-12-08：首页完成待办动画
+
+- `shiguang/app.py` 勾选后先保存完成状态并更新统计，完成项在约 320ms 内淡出；刷新后位置发生变化的待办及新补入项以约 260ms 的短距离滑入和渐显方式呈现，避免两列横向移动时文字重叠。连续勾选可同时淡出，导航或切换列数时中止动画并按已保存数据刷新。`tests/test_app.py` 增加连续勾选、淡出中状态及缩窗验证。
+- Windows Qt 在当前 DPR 1.5、临时数据通过 `main.py` 和测试钩子跳过登录，逐帧采集动画，观察完成项淡出、新事项补位；演示文件 `E:\DS\python\shiguang-review-20261208\task-completion-animation.gif` 为 Qt 窗口采样，采样会影响实际帧率，不能作为性能基准。离屏 pytest 31 项、Ruff 和 diff 检查通过；未验证其他电脑或系统缩放的流畅度。未改真实数据、未提交或推送，保留既有改动。
+
+## 2026-12-08：成功通知横幅
+
+- `shiguang/app.py` 将新增或修改待办／收支的底部状态栏提示改为主窗口顶部成功横幅，4 秒自动隐藏，重复通知重置计时；CSV／Excel 导入导出、月报导出与备份成功提示也使用横幅。错误、删除确认及提醒仍保留原交互。`tests/test_app.py` 验证成功保存、计时重置及隐藏、无状态栏和保存失败提示。
+- Windows Qt 临时数据从 `main.py` 入口经测试钩子跳过登录，填写真实新建收支对话框并保存，确认横幅显示、4 秒后消失且无底部状态栏；截图 `E:\DS\python\shiguang-review-20261208\success-banner-visible.png`。离屏 pytest 33 项与 Ruff 通过。未验证其他系统缩放或真实账户；保留未提交改动，未改真实数据、未提交或推送。
+
+## 2026-12-08：移除登录页副标题
+
+- `shiguang/app.py` 将登录模式中的“从容安排今天的生活”置空，保留原有布局和注册模式的说明文字。Windows Qt 从 `main.py` 入口以临时账号验证登录、注册页切换及再次登录；登录页截图 `E:\DS\python\shiguang-review-20261208\login-no-subtitle.png`。离屏 pytest 33 项、Ruff 和 diff 检查通过；未改真实数据，保留未提交修改，未提交或推送。
+
+## 2026-12-08：登录标题居中
+
+- `shiguang/app.py` 将登录页“欢迎回来”在卡片顶部与用户名之间的区域向下居中，等量收紧标题后的间距以保持输入框位置；注册模式保留原布局。Windows Qt 经 `main.py` 使用临时账号验证登录及模式切换，截图 `E:\DS\python\shiguang-review-20261208\login-title-centered.png`；用户名输入框 y=217 逻辑像素，与调整前一致。离屏 pytest 33 项、Ruff 和 diff 检查通过；未改真实数据、未提交或推送。
+
+## 2026-12-08：表单、提醒与提示弹窗样式统一
+
+- `shiguang/app.py` 为新增／编辑表单、删除确认和信息／错误提示使用统一浅蓝白圆角弹窗、自绘标题及关闭按钮；消息按纯文本显示，保留确认、取消、Escape、错误处理和原有表单字段。系统文件选择、输入和其他原有确认窗口未在本次改动范围内。`tests/test_app.py` 更新提示模拟并增加提示文本与 Escape 验证。
+- Windows Qt 经 `main.py`、临时数据和测试钩子跳过登录，打开真实收支表单、触发保存校验失败、关闭提示后继续填写保存，并触发待办提醒；截图为 `E:\DS\python\shiguang-review-20261208\styled-record-dialog.png`、`styled-save-warning.png`、`styled-task-reminder.png`。离屏 pytest 34 项、Ruff、diff 检查通过；其他系统缩放和用户真实数据未验证，未改真实数据、未提交或推送。
+
+## 2026-12-08：待办列表填满、截止日期排序及过期颜色
+
+- `shiguang/app.py` 待办列表列宽随窗口铺满，长单元格提供完整悬浮提示；筛选后的待办默认按截止日期降序，同日按 ID 降序，截止日期早于今天的行文字变灰，包括已完成记录。首页时间线和收支列表排序不变。`tests/test_app.py` 验证日期边界、已完成过期、列宽和筛选。
+- Windows Qt 经 `main.py`、临时数据及测试钩子跳过登录，1280×800 截图 `E:\DS\python\shiguang-review-20261208\task-list-order-03-tasks.png`，显示未来、今天和过去的顺序与颜色，列表可向下滚动。离屏 pytest 35 项和 Ruff 通过；未验证真实账号、其他系统缩放，未修改真实数据、未提交或推送。
+
+## 2026-12-08：截止日期升序与降序切换
+
+- `shiguang/app.py` 待办列表增加截止日期排序选择，默认降序；选择升序时今天及未来日期按日期升序列在前，过去日期按升序排在后面并继续显示为灰色。筛选及刷新保留当前排序，本次会话内有效，重新启动默认降序。`tests/test_app.py` 覆盖切换与刷新。
+- Windows Qt 经 `main.py`、临时数据及测试钩子跳过登录，截图 `E:\DS\python\shiguang-review-20261208\task-sort-choice-03-tasks-ascending.png`；实际检查升序从今天开始、未来依次排序、过去记录保留在后，降序可以切回。离屏 pytest 35 项、Ruff 和 diff 检查通过。未改真实数据、未提交或推送。
+
+## 2026-12-08：截止日期表头切换排序
+
+- `shiguang/app.py` 删除待办列表独立排序下拉框，点击“截止日期”表头切换 ↑ 升序、↓ 降序，表头悬浮提示说明升序规则；默认降序，升序依然从今天起、过去日期保留在后。`tests/test_app.py` 通过点击表头验证双向切换及刷新后的顺序。
+- Windows Qt 从 `main.py` 入口使用临时数据和测试钩子跳过登录，实际点击表头检查排序并截图 `E:\DS\python\shiguang-review-20261208\task-header-sort-03-tasks-ascending.png`；离屏 pytest 35 项、Ruff 和 diff 检查通过。未改真实数据、未提交或推送。
+
+## 2026-12-08：收支表头排序及箭头右对齐
+
+- `shiguang/app.py` 收支表日期、类型和金额表头增加可点击排序；日期默认降序，首次点击另一列为升序，再次点击切换。金额按整数分数值比较；类型升序收入在前，降序支出在前。箭头显示在各表头右侧，未选中的可排序列显示双向箭头；待办截止日期箭头也移到右侧，保留原有排序规则。`tests/test_app.py` 检查日期、数值、类型、筛选和刷新。
+- Windows Qt 经 `main.py` 和临时数据、测试钩子跳过登录，金额升序截图 `E:\DS\python\shiguang-review-20261208\money-header-sort-04-money-amount-ascending.png`，验证金额 2、25.80、100、1000 按数值排列。离屏 pytest 36 项、Ruff、diff 检查通过。未修改真实数据、未提交或推送；其他系统缩放未验证。
+
+## 2026-12-08：数据中心与设置页面整理
+
+- `shiguang/app.py` 数据中心改为导入／导出、备份与恢复／月报两行双列，恢复仅说明尚未开放；未发现真实操作历史，底部显示备份提示。设置改为账号、数据与隐私、待办提醒逐项排列，版本与技术栈移至页尾，保留原按钮并去掉两页底板。仅调整两页 UI，未增加恢复或日志功能。
+- Windows Qt 经 `main.py` 与临时数据、测试钩子跳过登录，1280×800 截图 `E:\DS\python\shiguang-review-20261208\utility-pages-05-data.png`、`utility-pages-06-settings.png`；960×640 截图 `utility-pages-narrow-05-data.png`、`utility-pages-narrow-06-settings.png`，两页均无纵向滚动。独立临时库中通过 UI 按钮验证待办／收支 CSV、Excel 导出及再导入、备份完整性、月报生成、数据库位置、跳转及退出登录；自动测试模拟文件选择和确认，未人工操作系统对话框。Windows Qt 专项测试 1 项、离屏 pytest 37 项、Ruff 和 diff 检查通过。
+- 未测试真实账户、所有 Excel 变体或其他实际系统缩放，未修改真实数据，保留现有未提交修改，未提交或推送。下一步由用户查看两页截图并决定是否微调。
+
+## 2026-12-08：设置页 AI 导入指令
+
+- `shiguang/app.py` 在设置页增加“给 AI 的指令”模块、可滚动的只读内容及右上复制按钮。指令使用实际待办与收支英文列名，描述日期、金额、状态、Excel／CSV 和缺失信息处理；点击复制完整内容并显示成功横幅。用户仍需在外部 AI 中提供资料并在数据中心自行导入。
+- Windows Qt 经 `main.py`、临时数据及测试钩子跳过登录，截图 `E:\DS\python\shiguang-review-20261208\ai-instruction-06-settings.png` 和 `ai-instruction-narrow-settings-bottom.png`；960×640 时设置页可滚动到底。Windows Qt 专项测试以模拟剪贴板验证按钮复制全文，使用临时 CSV／Excel 验证字段及解析；离屏 pytest 38 项、Ruff、diff 检查通过。未调用外部 AI 或验证其生成结果；未改真实数据、未提交或推送。

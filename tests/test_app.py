@@ -1,7 +1,71 @@
 from PyQt6.QtWidgets import QDialog
 
+from shiguang import app as ui
 from shiguang import services
 from shiguang.app import MainWindow, RecordDialog
+
+
+def test_styled_notice_keeps_plain_text_and_can_close_with_escape(qtbot):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QLabel
+
+    message = '待办 <测试>\n第二项'
+    dialog = ui.NoticeDialog('待办提醒', message)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    label = dialog.findChild(QLabel, 'dialogMessage')
+    assert label.text() == message
+    assert label.textFormat() == Qt.TextFormat.PlainText
+    qtbot.keyClick(dialog, Qt.Key.Key_Escape)
+    assert dialog.result() == QDialog.DialogCode.Rejected
+
+
+def test_transaction_success_banner_replaces_status_bar_and_expires(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QApplication, QPushButton, QStatusBar
+
+    monkeypatch.setattr(services, 'DATA', tmp_path)
+    window = MainWindow('notice', services.user_db('notice'))
+    qtbot.addWidget(window)
+    window.show()
+
+    def save_transaction():
+        dialog = QApplication.activeModalWidget()
+        assert isinstance(dialog, RecordDialog)
+        dialog.inputs[2].setText('测试分类')
+        dialog.inputs[3].setText('12.34')
+        next(button for button in dialog.findChildren(QPushButton) if button.text() == '保存').click()
+
+    QTimer.singleShot(0, save_transaction)
+    window.edit('transactions')
+    assert len(window.repo.list('transactions')) == 1
+    assert window.success_banner.isVisible()
+    assert '新增收支成功' in window.success_banner.text()
+    assert window.findChild(QStatusBar) is None
+    qtbot.wait(150)
+    remaining = window.success_timer.remainingTime()
+    window.show_success('修改待办成功')
+    assert '修改待办成功' in window.success_banner.text()
+    assert window.success_timer.remainingTime() > remaining
+    qtbot.waitUntil(lambda: not window.success_banner.isVisible(), timeout=5000)
+    window.close()
+
+
+def test_failed_save_keeps_warning_and_does_not_show_success(qtbot, tmp_path, monkeypatch):
+
+    monkeypatch.setattr(services, 'DATA', tmp_path)
+    window = MainWindow('failed_notice', services.user_db('failed_notice'))
+    qtbot.addWidget(window)
+    window.show()
+    results = iter((QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected))
+    monkeypatch.setattr(RecordDialog, 'exec', lambda self: next(results))
+    warnings = []
+    monkeypatch.setattr(ui, 'message_warning', lambda parent, title, message: warnings.append((title, message)))
+    window.edit('transactions')
+    assert warnings and warnings[0][0] == '无法保存'
+    assert not window.success_banner.isVisible()
+    assert not window.repo.list('transactions')
+    window.close()
 
 
 def test_top_blank_area_toggles_window_size(qtbot, tmp_path, monkeypatch):
@@ -105,6 +169,97 @@ def test_home_task_preview_resizes_and_opens_all(qtbot, tmp_path, monkeypatch):
     window.close()
 
 
+def test_task_list_fills_width_sorts_by_date_and_marks_past(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QDate, QPoint, Qt
+    from PyQt6.QtGui import QColor
+    from PyQt6.QtWidgets import QHeaderView
+
+    monkeypatch.setattr(services, 'DATA', tmp_path)
+    window = MainWindow('task_list', services.user_db('task_list'))
+    qtbot.addWidget(window)
+    today = QDate.currentDate()
+    window.business.add_many('tasks', [
+        [title, today.addDays(days).toString('yyyy-MM-dd'), '学习', '中', done, '备注']
+        for title, days, done in [('昨天', -1, '0'), ('明天', 1, '0'), ('今天', 0, '0'), ('已完成过期', -2, '1')]
+    ])
+    window.resize(1140, 740)
+    window.show()
+    window.navigate(1)
+    qtbot.wait(100)
+    grid = window.tables['tasks']
+    assert [grid.item(row, 0).text() for row in range(grid.rowCount())] == ['明天', '今天', '昨天', '已完成过期']
+    assert all(grid.horizontalHeader().sectionResizeMode(i) == QHeaderView.ResizeMode.Stretch for i in range(6))
+    assert abs(sum(grid.columnWidth(i) for i in range(6)) - grid.viewport().width()) <= 2
+    for col in range(6):
+        assert grid.item(2, col).foreground().color() == QColor('#7d8793')
+        assert grid.item(3, col).background().color() == QColor('#edf0f3')
+    assert grid.item(1, 0).foreground().color() != QColor('#7d8793')
+    header = grid.horizontalHeader()
+    date_pos = QPoint(header.sectionViewportPosition(1) + header.sectionSize(1) // 2, header.height() // 2)
+    qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=date_pos)
+    assert header.ascending and header.active_column == 1
+    assert [grid.item(row, 0).text() for row in range(grid.rowCount())] == ['今天', '明天', '已完成过期', '昨天']
+    window.refresh_all()
+    assert grid.item(0, 0).text() == '今天'
+    qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=date_pos)
+    assert not header.ascending and header.active_column == 1
+    assert [grid.item(row, 0).text() for row in range(grid.rowCount())] == ['明天', '今天', '昨天', '已完成过期']
+    window.filters['tasks'][0].setText('昨天')
+    window.refresh_table('tasks')
+    assert grid.rowCount() == 1 and grid.item(0, 0).text() == '昨天'
+    window.close()
+
+
+def test_transaction_header_sorts_dates_types_and_numeric_amounts(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QDate, QPoint, Qt
+
+    monkeypatch.setattr(services, 'DATA', tmp_path)
+    window = MainWindow('sort_money', services.user_db('sort_money'))
+    qtbot.addWidget(window)
+    today = QDate.currentDate()
+    window.business.add_many('transactions', [
+        [today.addDays(offset).toString('yyyy-MM-dd'), kind, '分类', amount, note]
+        for offset, kind, amount, note in [(0, '支出', '10', '十元'),
+                                           (-1, '收入', '2', '两元'), (1, '支出', '100', '百元')]
+    ])
+    window.resize(1280, 800)
+    window.show()
+    window.filters['transactions'][2].clear()
+    window.navigate(2)
+    qtbot.wait(100)
+    grid = window.tables['transactions']
+    header = grid.horizontalHeader()
+
+    def click_column(column):
+        pos = QPoint(header.sectionViewportPosition(column) + header.sectionSize(column) // 2, header.height() // 2)
+        qtbot.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+
+    def amounts():
+        return [grid.item(i, 3).text() for i in range(grid.rowCount())]
+
+    assert amounts() == ['100.00', '10.00', '2.00']
+    click_column(0)
+    assert amounts() == ['2.00', '10.00', '100.00']
+    click_column(3)
+    assert amounts() == ['2.00', '10.00', '100.00']
+    click_column(3)
+    assert amounts() == ['100.00', '10.00', '2.00']
+    click_column(1)
+    assert grid.item(0, 1).text() == '收入'
+    click_column(1)
+    assert grid.item(2, 1).text() == '收入'
+    window.refresh_all()
+    assert header.active_column == 1 and not header.ascending
+    assert grid.item(2, 1).text() == '收入'
+    click_column(2)
+    assert header.active_column == 1 and not header.ascending
+    window.filters['transactions'][1].setCurrentText('收入')
+    window.refresh_table('transactions')
+    assert grid.rowCount() == 1 and grid.item(0, 3).text() == '2.00'
+    assert header.active_column == 1 and not header.ascending
+    window.close()
+
+
 def test_home_task_completion_updates_metrics(qtbot, tmp_path, monkeypatch):
     from PyQt6.QtCore import QDate, QPoint, Qt
     from PyQt6.QtWidgets import QCheckBox
@@ -122,6 +277,41 @@ def test_home_task_completion_updates_metrics(qtbot, tmp_path, monkeypatch):
     qtbot.mouseClick(checkbox, Qt.MouseButton.LeftButton, pos=QPoint(8, checkbox.height() // 2))
     qtbot.waitUntil(lambda: window.repo.list('tasks')[0]['done'] == 1)
     qtbot.waitUntil(lambda: window.metric_values[1].text() == '1 项')
+    window.close()
+
+
+def test_home_completion_animates_and_handles_rapid_clicks_and_resize(qtbot, tmp_path, monkeypatch):
+    from PyQt6.QtCore import QDate, QPoint, Qt
+    from PyQt6.QtWidgets import QCheckBox
+
+    monkeypatch.setattr(services, 'DATA', tmp_path)
+    window = MainWindow('animated', services.user_db('animated'))
+    qtbot.addWidget(window)
+    window.resize(1140, 740)
+    window.show()
+    today = QDate.currentDate().toString('yyyy-MM-dd')
+    window.business.add_many('tasks', [[f'事项{i}', today, '学习', '中', '0', ''] for i in range(6)])
+    window.refresh_all()
+    qtbot.wait(80)
+    boxes = [box for box in window.findChildren(QCheckBox, 'homeTask') if box.isVisible()]
+    for box in boxes[:2]:
+        qtbot.mouseClick(box, Qt.MouseButton.LeftButton, pos=QPoint(8, box.height() // 2))
+    assert sum(row['done'] for row in window.repo.list('tasks')) == 2
+    assert window.metric_values[1].text() == '2 项'
+    assert len(window._home_fades) == 2
+    qtbot.wait(120)
+    assert all(0 < box.parentWidget().graphicsEffect().opacity() < 1 for box in boxes[:2])
+    qtbot.waitUntil(lambda: not window._home_fades, timeout=1500)
+    qtbot.wait(350)
+    visible = [box.text() for box in window.findChildren(QCheckBox, 'homeTask') if box.isVisible()]
+    assert visible == ['事项2', '事项3', '事项4', '事项5']
+    box = next(box for box in window.findChildren(QCheckBox, 'homeTask') if box.isVisible())
+    qtbot.mouseClick(box, Qt.MouseButton.LeftButton, pos=QPoint(8, box.height() // 2))
+    window.resize(960, 640)
+    qtbot.wait(450)
+    assert not window._home_fades
+    assert sum(row['done'] for row in window.repo.list('tasks')) == 3
+    assert len([box for box in window.findChildren(QCheckBox, 'homeTask') if box.isVisible()]) == 2
     window.close()
 
 
@@ -173,7 +363,7 @@ def test_protected_paths(qtbot, tmp_path, monkeypatch):
 def test_csv_import_error_does_not_write(qtbot, tmp_path, monkeypatch):
     import csv
 
-    from PyQt6.QtWidgets import QFileDialog, QMessageBox
+    from PyQt6.QtWidgets import QFileDialog
 
     from shiguang.business import TASK_COLUMNS
 
@@ -188,7 +378,7 @@ def test_csv_import_error_does_not_write(qtbot, tmp_path, monkeypatch):
         writer.writerow(['bad', 'x', '学习', '中', '0', ''])
     errors = []
     monkeypatch.setattr(QFileDialog, 'getOpenFileName', lambda *a: (str(filename), ''))
-    monkeypatch.setattr(QMessageBox, 'warning', lambda *a: errors.append(a[2]))
+    monkeypatch.setattr(ui, 'message_warning', lambda *a: errors.append(a[2]))
     window.csv_import('tasks')
     assert '第 3 行' in errors[0]
     assert window.repo.list('tasks') == []
@@ -220,7 +410,6 @@ def test_navigation_and_login_view(qtbot, tmp_path, monkeypatch):
 
 def test_empty_states_selection_and_date_range(qtbot, tmp_path, monkeypatch):
     from PyQt6.QtCore import QDate
-    from PyQt6.QtWidgets import QMessageBox
 
     monkeypatch.setattr(services, 'DATA', tmp_path)
     window = MainWindow('a', services.user_db('a'))
@@ -242,7 +431,7 @@ def test_empty_states_selection_and_date_range(qtbot, tmp_path, monkeypatch):
     window.tables['tasks'].selectRow(0)
     assert all(button.isEnabled() for button in window.row_actions['tasks'])
     errors = []
-    monkeypatch.setattr(QMessageBox, 'warning', lambda *args: errors.append(args[2]))
+    monkeypatch.setattr(ui, 'message_warning', lambda *args: errors.append(args[2]))
     start.setDate(QDate(2026, 12, 10))
     window.refresh_table('tasks', show_errors=True)
     assert errors and window.tables['tasks'].rowCount() == 2
@@ -320,7 +509,7 @@ def test_month_report_uses_selected_month_and_all_categories(qtbot, tmp_path, mo
     target = tmp_path / 'report.xlsx'
     monkeypatch.setattr(QInputDialog, 'getText', lambda *a, **kw: (kw['text'], True))
     monkeypatch.setattr(QMessageBox, 'question', lambda *a: QMessageBox.StandardButton.Yes)
-    monkeypatch.setattr(QMessageBox, 'information', lambda *a: None)
+    monkeypatch.setattr(ui, 'message_information', lambda *a: None)
     monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *a: (str(target), ''))
     window.month_report()
     book = load_workbook(target)
@@ -333,14 +522,13 @@ def test_month_report_uses_selected_month_and_all_categories(qtbot, tmp_path, mo
 
 
 def test_registration_login_and_validation(qtbot, tmp_path, monkeypatch):
-    from PyQt6.QtWidgets import QMessageBox
 
     from shiguang.app import Login
 
     monkeypatch.setattr(services, 'DATA', tmp_path)
     warnings = []
-    monkeypatch.setattr(QMessageBox, 'warning', lambda *args: warnings.append(args[2]))
-    monkeypatch.setattr(QMessageBox, 'information', lambda *args: None)
+    monkeypatch.setattr(ui, 'message_warning', lambda *args: warnings.append(args[2]))
+    monkeypatch.setattr(ui, 'message_information', lambda *args: None)
     dialog = Login()
     qtbot.addWidget(dialog)
     dialog.switch_auth()
@@ -373,7 +561,7 @@ def test_task_status_labels_preserve_database_values(qtbot):
 def test_csv_filtered_export_and_import_round_trip(qtbot, tmp_path, monkeypatch):
     import csv
 
-    from PyQt6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
+    from PyQt6.QtWidgets import QFileDialog, QInputDialog
 
     monkeypatch.setattr(services, 'DATA', tmp_path / 'data')
     services.DATA.mkdir()
@@ -385,7 +573,7 @@ def test_csv_filtered_export_and_import_round_trip(qtbot, tmp_path, monkeypatch)
     filename = tmp_path / 'filtered.csv'
     monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *a: (str(filename), ''))
     monkeypatch.setattr(QInputDialog, 'getItem', lambda *a: ('当前筛选结果', True))
-    monkeypatch.setattr(QMessageBox, 'information', lambda *a: None)
+    monkeypatch.setattr(ui, 'message_information', lambda *a: None)
     window.csv_export('tasks')
     with filename.open(encoding='utf-8-sig', newline='') as source:
         rows = list(csv.DictReader(source))
@@ -448,6 +636,130 @@ def test_exchange_controls_and_record_form(qtbot, tmp_path, monkeypatch):
     assert any(button.text() == '保存' and button.objectName() == 'primary'
                for button in dialog.findChildren(QPushButton))
     assert window.category_card.maximumHeight() == 220
+    window.close()
+
+
+def test_utility_pages_buttons_use_real_temporary_files(qtbot, tmp_path, monkeypatch):
+    import sqlite3
+
+    from PyQt6.QtWidgets import (
+        QComboBox,
+        QFileDialog,
+        QInputDialog,
+        QMessageBox,
+        QPushButton,
+    )
+
+    monkeypatch.setattr(services, 'DATA', tmp_path / 'data')
+    services.DATA.mkdir()
+    window = MainWindow('utility', services.user_db('utility'))
+    qtbot.addWidget(window)
+    window.resize(960, 640)
+    window.show()
+    window.business.add_many('tasks', [['临时事项', '2026-12-08', '学习', '中', '0', '']])
+    window.business.add_many('transactions', [['2026-12-08', '支出', '餐饮', '12.34', '测试']])
+    window.navigate(3)
+    qtbot.wait(100)
+    page = window.pages.currentWidget()
+    combos = {combo.accessibleName(): combo for combo in page.findChildren(QComboBox)}
+    buttons = {button.text(): button for button in page.findChildren(QPushButton) if button.isVisible()}
+    assert {'选择文件', '选择导出范围', '创建备份', '选择月份并导出'} <= buttons.keys()
+    assert page.verticalScrollBar().maximum() == 0
+    assert not any(button.text() == '恢复数据' for button in buttons.values())
+    monkeypatch.setattr(window, 'confirm_import', lambda table, rows: bool(rows))
+    monkeypatch.setattr(QInputDialog, 'getItem', lambda *args, **kwargs: ('全部记录', True))
+    warnings = []
+    monkeypatch.setattr(ui, 'message_warning', lambda parent, title, message: warnings.append((title, message)))
+    target = [tmp_path / 'placeholder']
+    monkeypatch.setattr(QFileDialog, 'getSaveFileName', lambda *args: (str(target[0]), ''))
+    monkeypatch.setattr(QFileDialog, 'getOpenFileName', lambda *args: (str(target[0]), ''))
+    for kind, table in (('待办', 'tasks'), ('收支', 'transactions')):
+        for fmt, extension in (('CSV', 'csv'), ('Excel', 'xlsx')):
+            target[0] = tmp_path / f'{table}.{extension}'
+            combos['导出数据类型'].setCurrentText(kind)
+            combos['导出数据格式'].setCurrentText(fmt)
+            buttons['选择导出范围'].click()
+            assert target[0].is_file()
+            before = len(window.repo.list(table))
+            combos['导入数据类型'].setCurrentText(kind)
+            combos['导入数据格式'].setCurrentText(fmt)
+            buttons['选择文件'].click()
+            assert len(window.repo.list(table)) == 2 * before
+
+    target[0] = tmp_path / 'backup.db'
+    buttons['创建备份'].click()
+    with sqlite3.connect(target[0]) as db:
+        assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+        assert db.execute('SELECT count(*) FROM tasks').fetchone()[0] == len(window.repo.list('tasks'))
+    target[0] = tmp_path / 'report.xlsx'
+    monkeypatch.setattr(QInputDialog, 'getText', lambda *args, **kwargs: ('2026-12', True))
+    monkeypatch.setattr(QMessageBox, 'question', lambda *args: QMessageBox.StandardButton.Yes)
+    buttons['选择月份并导出'].click()
+    assert target[0].is_file() and not warnings
+
+    window.navigate(4)
+    qtbot.wait(50)
+    page = window.pages.currentWidget()
+    buttons = {button.text(): button for button in page.findChildren(QPushButton) if button.isVisible()}
+    messages = []
+    monkeypatch.setattr(ui, 'message_information', lambda parent, title, message: messages.append((title, message)))
+    buttons['查看数据库位置'].click()
+    assert messages == [('数据库位置', str(services.user_db('utility')))]
+    buttons['前往数据中心'].click()
+    assert window.pages.currentIndex() == 3
+    window.navigate(4)
+    buttons['退出登录'].click()
+    assert window.property('logout') and not window.isVisible()
+
+
+def test_copy_ai_instructions_match_import_formats(qtbot, tmp_path, monkeypatch):
+    import csv
+
+    from openpyxl import Workbook
+    from PyQt6.QtWidgets import QApplication, QPushButton
+
+    from shiguang.business import MONEY_COLUMNS, TASK_COLUMNS
+    from shiguang.exchange import read_workbook
+
+    monkeypatch.setattr(services, 'DATA', tmp_path / 'data')
+    services.DATA.mkdir()
+    window = MainWindow('ai_instruction', services.user_db('ai_instruction'))
+    qtbot.addWidget(window)
+    window.resize(960, 640)
+    window.show()
+    window.navigate(4)
+    copied = []
+
+    class Clipboard:
+        def setText(self, text):
+            copied.append(text)
+
+    monkeypatch.setattr(QApplication, 'clipboard', lambda: Clipboard())
+    button = next(b for b in window.findChildren(QPushButton) if b.accessibleName() == '复制 AI 导入指令')
+    button.click()
+    assert copied == [ui.AI_IMPORT_INSTRUCTIONS]
+    assert ','.join(TASK_COLUMNS) in copied[0] and ','.join(MONEY_COLUMNS) in copied[0]
+    assert window.success_banner.isVisible()
+
+    cases = [('tasks', TASK_COLUMNS, ['报告', '2026-12-08', '学习', '中', '0', '']),
+             ('transactions', MONEY_COLUMNS, ['2026-12-08', '支出', '餐饮', '12.34', ''])]
+    for table, columns, row in cases:
+        path = tmp_path / f'{table}.csv'
+        with path.open('w', encoding='utf-8-sig', newline='') as output:
+            writer = csv.writer(output)
+            writer.writerow(columns)
+            writer.writerow(row)
+        with path.open(encoding='utf-8-sig', newline='') as source:
+            reader = csv.DictReader(source)
+            parsed = [[item[column] for column in columns] for item in reader]
+        window.business.add_many(table, parsed)
+        book = Workbook()
+        book.active.append(list(columns))
+        book.active.append(row)
+        path = tmp_path / f'{table}.xlsx'
+        book.save(path)
+        book.close()
+        assert len(read_workbook(path, columns, table)) == 1
     window.close()
 
 
